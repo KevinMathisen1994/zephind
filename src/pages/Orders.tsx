@@ -2362,6 +2362,7 @@ export default function OrdersPage() {
   // オーナーチェンジ = 賃貸中のまま売却する物件。物件の形ではなく売り方なので、
   // 種別ボタンではなく マンション・一棟 の行のチェックボックスにしている。
   const [ownerChange, setOwnerChange] = useState(false);
+  const [includeNoPrice, setIncludeNoPrice] = useState(true);
   const [landSizeMin, setLandSizeMin] = useState("");
   const [landSizeMax, setLandSizeMax] = useState("");
   const [buildingSizeMin, setBuildingSizeMin] = useState("");
@@ -2475,6 +2476,7 @@ export default function OrdersPage() {
     setMinTotalUnits("");
     setMaxFloor("");
     setExcludeFirstFloor(false);
+    setIncludeNoPrice(true);
     setAutoScrape("3");
     setMinElevators("");
     setStructureTypes([]);
@@ -2531,6 +2533,7 @@ export default function OrdersPage() {
     );
     setPropertyTypes(order.propertyTypes || []);
     setOwnerChange(!!order.ownerChange);
+    setIncludeNoPrice(!order.excludeNoPrice);
     setLandSizeMin(
       order.landSizeMin !== undefined ? String(order.landSizeMin) : "",
     );
@@ -2656,6 +2659,8 @@ export default function OrdersPage() {
         minTotalUnits: minTotalUnits ? Number(minTotalUnits) : undefined,
         maxFloor: maxFloor ? Number(maxFloor) : undefined,
         excludeFirstFloor: excludeFirstFloor || undefined,
+        // false, not undefined, so re-ticking clears a stored true (patch ignores undefined).
+        excludeNoPrice: dealType === "buy" && !includeNoPrice,
         autoScrape,
         minElevators: minElevators ? Number(minElevators) : undefined,
         structureTypes: structureTypes.length > 0 ? structureTypes : undefined,
@@ -3321,6 +3326,7 @@ export default function OrdersPage() {
 
                   <div className="md:col-span-2 grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-6 pt-1">
                     {dealType === "buy" ? (
+                      <div className="space-y-2">
                       <RangeSlider
                         label="価格"
                         hint="スライダーの右端を超える金額は、数値を直接入力してください。"
@@ -3336,6 +3342,16 @@ export default function OrdersPage() {
                         onMinChange={setPriceMin}
                         onMaxChange={setPriceMax}
                       />
+                      <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={includeNoPrice}
+                          onChange={(e) => setIncludeNoPrice(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-700 cursor-pointer"
+                        />
+                        価格未定（金額相談など）の物件も含める
+                      </label>
+                      </div>
                     ) : (
                       <RangeSlider
                         label="賃料"
@@ -5196,7 +5212,8 @@ export default function OrdersPage() {
                                             </div>
 
                                             <div className="flex items-start gap-4 shrink-0 text-slate-700">
-                                              {listing?.price && (
+                                              {/* Unpriced (null, or 0 from scrapers) still renders: the order's 価格未定 option keeps these listings. */}
+                                              {listing && (listing.price || listing.dealType !== "rent") && (
                                                 <div className="flex flex-col items-end">
                                                   <div className="flex items-center gap-1.5">
                                                     {(() => {
@@ -5236,7 +5253,7 @@ export default function OrdersPage() {
                                                       }
                                                       return null;
                                                     })()}
-                                                    {(listing.priceDropped ||
+                                                    {!!listing.price && (listing.priceDropped ||
                                                       (listing.previousPrice &&
                                                         listing.price <
                                                           listing.previousPrice)) && (
@@ -5248,14 +5265,23 @@ export default function OrdersPage() {
                                                           : ""}
                                                       </span>
                                                     )}
+                                                    {listing.price ? (
                                                     <span className="text-[28px] font-bold leading-none text-slate-900 font-data">
                                                       {formatMan(listing.price)}
                                                       <span className="text-sm font-normal ml-1 text-slate-600">
                                                         円
                                                       </span>
                                                     </span>
+                                                    ) : (
+                                                      <span
+                                                        className="inline-flex items-center px-2 py-1 rounded-lg text-[14px] font-bold bg-slate-100 text-slate-700 border border-slate-300"
+                                                        title="価格の記載がない物件（金額相談など）。価格以外の条件で一致しています"
+                                                      >
+                                                        価格未定
+                                                      </span>
+                                                    )}
                                                   </div>
-                                                  {listing.previousPrice &&
+                                                  {!!listing.price && !!listing.previousPrice &&
                                                     listing.price <
                                                       listing.previousPrice && (
                                                       <span className="text-[14px] text-slate-400 line-through font-data">
@@ -5360,6 +5386,10 @@ export default function OrdersPage() {
                                                             円
                                                           </span>
                                                         </div>
+                                                      ) : listing.dealType !== "rent" ? (
+                                                        <span className="shrink-0 inline-flex items-center px-2 py-1 rounded-lg text-[14px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                                                          価格未定
+                                                        </span>
                                                       ) : null}
                                                     </div>
                                                     <div className="mt-3">
