@@ -297,9 +297,14 @@ export function dedupeAndAnnotateListings(
     for (let idx = 0; idx < clusters.length; idx++) {
       const cluster = clusters[idx];
       const sources = new Set<string>(cluster.map((c) => String(c.source || "unknown")));
-      const prices = cluster
+      const allPrices = cluster
         .map((c) => toFiniteNumber(c.price))
-        .filter((p): p is number => p != null && p > 0);
+        .filter((p): p is number => p != null && p > 0)
+        .sort((a, b) => a - b);
+      // A mis-scaled extraction (e.g. yen stored as 万円) would otherwise set the group's min/max and fake a huge 他社掲載比.
+      const median = allPrices[Math.floor((allPrices.length - 1) / 2)] ?? 0;
+      const isSane = (p: number) => p >= median / 3 && p <= median * 3;
+      const prices = allPrices.filter(isSane);
       const minPrice = prices.length > 0 ? Math.min(...prices) : 0;
       const maxPrice = prices.length > 0 ? Math.max(...prices) : 0;
 
@@ -307,8 +312,8 @@ export function dedupeAndAnnotateListings(
       const ranked = [...cluster].sort((a, b) => {
         const pa = toFiniteNumber(a.price);
         const pb = toFiniteNumber(b.price);
-        const va = pa != null && pa > 0 ? pa : Number.POSITIVE_INFINITY;
-        const vb = pb != null && pb > 0 ? pb : Number.POSITIVE_INFINITY;
+        const va = pa != null && pa > 0 && isSane(pa) ? pa : Number.POSITIVE_INFINITY;
+        const vb = pb != null && pb > 0 && isSane(pb) ? pb : Number.POSITIVE_INFINITY;
         if (va !== vb) return va - vb;
         if (a.source === "email" && b.source !== "email") return -1;
         if (b.source === "email" && a.source !== "email") return 1;

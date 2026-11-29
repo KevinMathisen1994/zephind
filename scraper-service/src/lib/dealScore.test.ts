@@ -204,4 +204,18 @@ const DAY = 24 * 60 * 60 * 1000;
   assert.ok(res.flags.some((f) => f.includes("想定利回り過大の可能性")));
 }
 
+// Mis-scaled price (yen stored as 万円) must not become the group's max or min.
+{
+  const base = { address: "渋谷区幡ヶ谷2-19-7", area: 1864.9, ward: "渋谷区", propertyType: "ビル", source: "email" };
+  const g = dedupeAndAnnotateListings([
+    { ...base, _id: "a", price: 238000 },
+    { ...base, _id: "b", price: 258000 },
+    { ...base, _id: "c", price: 2380000000 },
+    { ...base, _id: "d", price: 2580 },
+  ]).get("a")!.group;
+  assert.equal(g.maxPrice, 258000);
+  assert.equal(g.minPrice, 238000);
+  assert.equal(g.cheapestId, "a");
+}
+
 console.log("All dealScore unit tests passed (7/7 assertions suites).");

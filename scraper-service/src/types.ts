@@ -94,6 +94,8 @@ export interface OrderCriteria {
   dealType?: "buy" | "rent";
   priceMin?: number;
   priceMax?: number;
+  /** Drop listings with no price (金額相談). Absent = include them, the default. */
+  excludeNoPrice?: boolean;
   rentMin?: number; // 賃料下限 (万円/月)
   rentMax?: number; // 賃料上限 (万円/月)
   maxDeposit?: number; // 敷金上限 (万円)

@@ -238,7 +238,8 @@ export function computeMatchScore(listing = {}, criteria = {}, ctx = {}) {
 
   // --- Price ----------------------------------------------------------------
   if (criteria.priceMax || criteria.priceMin) {
-    if (listing.price != null) {
+    // Scrapers store 0 for 価格未定/要相談.
+    if (listing.price > 0) {
       let s = 1;
       if (criteria.priceMax) {
         const r = listing.price / criteria.priceMax;

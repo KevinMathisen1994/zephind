@@ -33,7 +33,7 @@ import type { Doc } from "../db";
 import * as mailData from "../lib/mailData";
 // Pure JS modules, deliberately untyped (see tsconfig checkJs).
 import { matchOrders } from "../lib/hardFilter.js";
-import { applyIngestRules, parseEmailListings } from "../lib/mailParse.js";
+import { applyIngestRules, parseEmailListings, parsePriceMan } from "../lib/mailParse.js";
 import { extractGmailBody, htmlToText } from "../lib/mailBody";
 
 /**
@@ -366,7 +366,7 @@ async function callGroqWithRetry(body: any): Promise<any> {
 /** The extraction contract, shared by both models so their prompts cannot drift. */
 const LISTING_JSON_SHAPE =
   '{"listings": [{"title": string|null, "address": string|null, "ward": string|null, ' +
-  '"price": number|null, "area": number|null, "landSize": number|null, "station": string|null, ' +
+  '"price": number|null, "priceText": string|null, "area": number|null, "landSize": number|null, "station": string|null, ' +
   '"walkMinutes": number|null, "propertyType": string|null, "yield": number|null, ' +
   '"buildYear": number|null, "structure": string|null, "buildingCoverageRatio": number|null, ' +
   '"floorAreaRatio": number|null, "roadWidth": number|null, "totalUnits": number|null, ' +
@@ -374,6 +374,7 @@ const LISTING_JSON_SHAPE =
 
 const EXTRACTION_RULES = `不明な項目はnullにしてください。推測で埋めないこと。
 価格は万円単位の数値、利回りは%を除いた数値、面積は㎡単位の数値、徒歩は分単位の整数にしてください。
+priceTextには価格をメール・図面の記載どおりの文字列で、単位も含めてそのまま入れてください（例: "25億8,000万円"、"金額相談"）。計算や換算はしないこと。
 propertyTypeは 土地|一戸建て|マンション|ビル|店舗 のいずれかにしてください。
 一棟まるごとの建物（一棟レジ・収益マンション・共同住宅・店舗ビル等）は用途を問わず「ビル」、区分所有の一住戸は「マンション」にしてください。
 この5語は scraped 物件で実際に使われている語彙と揃えてあります。「一棟マンション」「アパート」は出力しないでください。
@@ -399,6 +400,14 @@ titleは資料中の「物件名」があればそれを使い、無ければ住
  * 万円/%/㎡, so dropping the suffix keeps the value right. Only tried when strict parsing fails.
  * shortcut: the repair can also clip a `: 5分`-style fragment inside a string value; upgrade to a tokenizer if that shows up.
  */
+/** Price parsed from the text as written: the model's own 万円 conversion misplaces digits (25億8000万 → 25800 or yen). */
+export function priceFromText(listings: any[]): any[] {
+  return listings.map((l) => {
+    const fromText = parsePriceMan(l?.priceText);
+    return fromText != null ? { ...l, price: fromText } : l;
+  });
+}
+
 export function parseGeminiJson(text: string): any {
   try {
     return JSON.parse(text);
@@ -467,7 +476,7 @@ ${LISTING_JSON_SHAPE}`,
   } catch {
     throw new Error(`Gemini抽出結果がJSON形式ではありません: ${String(text).slice(0, 300)}`);
   }
-  return Array.isArray(parsed.listings) ? parsed.listings : [];
+  return Array.isArray(parsed.listings) ? priceFromText(parsed.listings) : [];
 }
 
 export interface ExtractionResult {
@@ -575,7 +584,7 @@ ${LISTING_JSON_SHAPE}`;
   } catch {
     throw new Error(`抽出結果がJSON形式ではありません: ${String(content).slice(0, 300)}`);
   }
-  return Array.isArray(parsed.listings) ? parsed.listings : [];
+  return Array.isArray(parsed.listings) ? priceFromText(parsed.listings) : [];
 }
 
 export interface FetchedMessage {

@@ -241,13 +241,18 @@ function matchesOrder(
   }
 
   // Price range
-  if (criteria.priceMin && listing.price < criteria.priceMin) {
+  if (criteria.priceMin && listing.price > 0 && listing.price < criteria.priceMin) {
     incrementReason(reasons, "価格下限未満");
     return [false, "価格下限未満"];
   }
   if (criteria.priceMax && listing.price > criteria.priceMax) {
     incrementReason(reasons, "価格上限超過");
     return [false, "価格上限超過"];
+  }
+  // 金額相談 etc. pass the budget checks above unless the order opts out.
+  if (criteria.excludeNoPrice && orderDealType !== "rent" && !(listing.price > 0)) {
+    incrementReason(reasons, "価格未定");
+    return [false, "価格未定"];
   }
 
   // Rental budget/terms — only ever populated on a "rent" order, so these are
@@ -574,6 +579,7 @@ export function toCriteria(order: Record<string, any>): OrderCriteria {
     minTotalUnits: pick<number>("minTotalUnits"),
     maxFloor: pick<number>("maxFloor"),
     excludeFirstFloor: pick<boolean>("excludeFirstFloor"),
+    excludeNoPrice: pick<boolean>("excludeNoPrice"),
     minElevators: pick<number>("minElevators"),
     structureTypes: pick<string[]>("structureTypes"),
     layoutTypes: pick<string[]>("layoutTypes"),

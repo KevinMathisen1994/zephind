@@ -22,7 +22,7 @@ export const ORDER_FIELDS = [
   "minBuildingCoverageRatio", "minFloorAreaRatio", "propertyTypes", "ownerChange",
   "landSizeMin", "landSizeMax", "buildingSizeMin", "buildingSizeMax",
   "maxBuildAge", "minBuildYear", "minYield", "maxYield", "minRoadWidth",
-  "minTotalUnits", "maxFloor", "excludeFirstFloor", "minElevators",
+  "minTotalUnits", "maxFloor", "excludeFirstFloor", "excludeNoPrice", "minElevators",
   "structureTypes", "layoutTypes", "customerId",
   "isScraping", "scrapingStatus", "activeSource", "scrapeRunId",
   "lastScrapeAt", "lastScrapeBy", "autoScrape",

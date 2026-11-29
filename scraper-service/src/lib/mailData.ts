@@ -122,6 +122,15 @@ export async function ingestSettingsForUser(userId: string) {
  * that only has walkMinutes etc. nested still matches correctly.
  */
 /** Only the mailbox owner's orders: matching against everyone's leaked one user's mail to another. */
+/**
+ * The prompt asks for 万円, but Gemini sometimes returns the yen amount (23.8億 as 2,380,000,000).
+ * No listing costs 1000億円, so anything at or above 10,000,000 is read as yen.
+ */
+export function emailPriceMan(v: unknown): number | undefined {
+  if (typeof v !== "number" || !Number.isFinite(v) || v <= 0) return undefined;
+  return v >= 10_000_000 ? Math.round(v / 10_000) : v;
+}
+
 export async function orderCriteriaForUser(userId: string) {
   const orders = await db.list("orders", { where: { userId } });
   return orders.map((order) => {
@@ -151,6 +160,7 @@ export async function orderCriteriaForUser(userId: string) {
         minTotalUnits: order.minTotalUnits,
         maxFloor: order.maxFloor,
         excludeFirstFloor: order.excludeFirstFloor,
+        excludeNoPrice: order.excludeNoPrice,
         minElevators: order.minElevators,
         structureTypes: order.structureTypes,
       },
@@ -204,7 +214,7 @@ export async function saveEmailListing(args: {
       title: str(l.title),
       address: str(l.address),
       ward: str(l.ward),
-      price: num(l.price),
+      price: emailPriceMan(l.price),
       area: num(l.area),
       landSize: num(l.landSize),
       station: str(l.station),

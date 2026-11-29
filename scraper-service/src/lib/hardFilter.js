@@ -101,13 +101,17 @@ function matchesOrder(listing, criteria, reasons) {
     }
   }
 
-  if (criteria.priceMin && listing.price != null && listing.price < criteria.priceMin) {
+  if (criteria.priceMin && listing.price > 0 && listing.price < criteria.priceMin) {
     incrementReason(reasons, "価格下限未満");
     return [false, "価格下限未満"];
   }
   if (criteria.priceMax && listing.price != null && listing.price > criteria.priceMax) {
     incrementReason(reasons, "価格上限超過");
     return [false, "価格上限超過"];
+  }
+  if (criteria.excludeNoPrice && orderDealType !== "rent" && !(listing.price > 0)) {
+    incrementReason(reasons, "価格未定");
+    return [false, "価格未定"];
   }
 
   if (criteria.walkMinutes && listing.walkMinutes != null) {
