@@ -51,10 +51,16 @@ listingsRouter.get("/", route(async (req) => {
   return attachDealScoreFallback((data ?? []).filter(visibleTo(req)));
 }));
 
+// Every column except specs/dealSignals/dealFlags/emailBody/emailAttachments: ~60% of a row, only shown when a
+// listing is opened (deal signals already ride on the match rows). shortcut: a new column must be added here to reach list views.
+const LIST_COLUMNS = "_id,_creationTime,address,ward,price,area,landSize,buildYear,source,status,url,description,rooms,layout,station,stationName,walkMinutes,walkingMinutes,mlitBenchmark,score,latitude,longitude,title,images,buildingCoverageRatio,floorAreaRatio,propertyType,roadWidth,frontage,zoning,pdfUrl,yield,structure,structureType,totalUnits,postedAt,postedDateKind,isNew,dealType,rent,managementFee,deposit,keyMoney,petsAllowed,emailFrom,emailReceivedAt,emailSubject,floor,elevators,previousPrice,initialPrice,priceDropPct,priceDropped,priceChangedAt,lastSeenAt,userId,dealScore,dealScoredAt";
+
 listingsRouter.post("/by-ids", route(async (req) => {
   const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids : [];
   if (ids.length === 0) return [];
-  const rows = await db.getMany("listings", ids);
+  const rows = req.body?.slim
+    ? ((await db.selectIn("listings", LIST_COLUMNS, "_id", ids)) as Doc[])
+    : await db.getMany("listings", ids);
   return attachDealScoreFallback(rows.filter(visibleTo(req)));
 }));
 

@@ -104,7 +104,7 @@ export const api = {
     // that proxies reliably accept.
     getByIds: endpoint({
       method: "POST", key: "listings.getByIds", path: () => "/api/listings/by-ids",
-      body: (a) => ({ ids: a.ids }), noFocusRefetch: true,
+      body: (a) => ({ ids: a.ids, slim: a.slim }), noFocusRefetch: true,
     }),
     remove: endpoint({
       method: "DELETE", key: "listings.remove", path: (a) => `/api/listings/${id(a)}`,

@@ -1024,7 +1024,7 @@ export default function OrdersPage() {
 
   const fetchedListings = useQuery(
     api.listings.getByIds,
-    matchListingIds.length > 0 ? { ids: matchListingIds } : "skip",
+    matchListingIds.length > 0 ? { ids: matchListingIds, slim: true } : "skip",
     // A new match arriving changes the ids; without this every open detail view unmounts until the refetch lands.
     { keepPrevious: true },
   );
@@ -1291,6 +1291,8 @@ export default function OrdersPage() {
 
   // The open property lives only in the URL (?listing=<listingId>): bookmarkable, links open it, back closes it.
   const listingParam = searchParams.get("listing");
+  // The list loads slim rows; the open listing needs specs, email body and attachments.
+  const openListingFull = useQuery(api.listings.getByIds, listingParam ? { ids: [listingParam] } : SKIP);
   const expandedMatch = listingParam
     ? (matches?.find((m) => m.listingId === listingParam)?._id ?? null)
     : null;
@@ -2717,7 +2719,7 @@ export default function OrdersPage() {
       : matches.filter((m) => m.orderId === orderId);
 
   const matchedListing = (listingId: string) =>
-    listings?.find((l) => l._id === listingId);
+    (listingId === listingParam && openListingFull?.[0]) || listings?.find((l) => l._id === listingId);
 
   // Scraped listings unseen by any scrape for 14 days are most likely taken down.
   // Email listings are never re-scraped, so the rule does not apply to them.
