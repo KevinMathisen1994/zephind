@@ -25,9 +25,33 @@ const keyOf = (ward: unknown, propertyType: unknown) => {
   return w ? `${w}|${mlitTypeForListing(propertyType as string)}` : null;
 };
 
+type Group = { prices: number[]; ppsm: number[] };
+
+function addListing(groups: Map<string, Group>, l: { ward: unknown; propertyType: unknown; price: number; area: number | null; landSize: number | null }) {
+  const key = keyOf(l.ward, l.propertyType);
+  if (!key) return;
+  const g = groups.get(key) ?? { prices: [], ppsm: [] };
+  g.prices.push(l.price);
+  const isLand = mlitTypeForListing(l.propertyType as string) === "宅地(土地)";
+  const area = isLand ? (l.landSize ?? l.area) : (l.area ?? l.landSize);
+  if (area != null && area > 0) g.ppsm.push(l.price / area);
+  groups.set(key, g);
+}
+
+/** Grouped arrays from local_market_inputs() (migration 0029), ~5x less egress than the row scan. False if the function is missing. */
+async function readGrouped(groups: Map<string, Group>): Promise<boolean> {
+  const { data, error } = await db.raw.rpc("local_market_inputs");
+  if (error) return false;
+  for (const r of data ?? []) {
+    (r.prices as number[]).forEach((price, i) =>
+      addListing(groups, { ward: r.ward, propertyType: r.propertyType, price, area: r.areas[i], landSize: r.landSizes[i] }));
+  }
+  return true;
+}
+
 async function build(): Promise<Map<string, Bucket>> {
-  const groups = new Map<string, { prices: number[]; ppsm: number[] }>();
-  for (let from = 0; ; from += PAGE) {
+  const groups = new Map<string, Group>();
+  if (!(await readGrouped(groups))) for (let from = 0; ; from += PAGE) {
     const { data, error } = await db.raw
       .from("listings")
       .select("ward,propertyType,dealType,price,area,landSize")
@@ -37,14 +61,7 @@ async function build(): Promise<Map<string, Bucket>> {
     if (error) throw new Error(`local market: ${error.message}`);
     for (const l of data ?? []) {
       if (l.dealType === "rent") continue;
-      const key = keyOf(l.ward, l.propertyType);
-      if (!key) continue;
-      const g = groups.get(key) ?? { prices: [], ppsm: [] };
-      g.prices.push(l.price);
-      const isLand = mlitTypeForListing(l.propertyType) === "宅地(土地)";
-      const area = isLand ? (l.landSize ?? l.area) : (l.area ?? l.landSize);
-      if (area > 0) g.ppsm.push(l.price / area);
-      groups.set(key, g);
+      addListing(groups, l);
     }
     if ((data?.length ?? 0) < PAGE) break;
   }

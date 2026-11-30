@@ -1117,8 +1117,15 @@ export async function buildBatchContext(
   now = Date.now(),
 ): Promise<DealScoreContext> {
   const { db } = await import("../db");
-  // 1. Load MLIT historicalData once (zero per-row queries)
-  const histRows = await db.list("historicalData");
+  // 1. Load MLIT historicalData once (zero per-row queries). mlit_comparables() (migration 0029) sends only
+  // the fields used below, about half the bytes; the full table read stays as a fallback.
+  const compact = await db.raw.rpc("mlit_comparables");
+  const histRows = compact.error
+    ? await db.list("historicalData")
+    : (compact.data ?? []).map((r: any) => ({
+        ward: r.ward,
+        comparables: ((r.comparables ?? []) as any[]).map(([price, area, type, station, buildYear]) => ({ price, area, type, station, buildYear })),
+      }));
   const mlitGroups = new Map<
     string,
     { ppsm: number[]; byStation: Map<string, number[]>; byAgeBucket: Map<string, number[]> }

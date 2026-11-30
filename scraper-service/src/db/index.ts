@@ -95,11 +95,14 @@ export interface ListOpts {
   order?: { by: string; desc?: boolean };
   limit?: number;
   offset?: number;
+  /** PostgREST select list; default "*". */
+  columns?: string;
 }
 
 /** Equality-filtered scan. Mirrors ctx.db.query(...).withIndex(...).collect(). */
 export async function list(table: string, opts: ListOpts = {}): Promise<Doc[]> {
-  let q = supabase.from(table).select("*");
+  // any: a runtime column list defeats supabase-js row typing; rows are Doc either way.
+  let q = supabase.from(table).select(opts.columns ?? "*") as any;
   for (const [col, val] of Object.entries(opts.where ?? {})) {
     q = val === null ? q.is(col, null) : q.eq(col, val);
   }

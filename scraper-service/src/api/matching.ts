@@ -1,13 +1,28 @@
 import { Router } from "express";
 import { db, type Doc } from "../db";
-import { HttpError, listOwned, requireOwned, requireUserId } from "../auth/authz";
+import { HttpError, requireOwned, requireUserId } from "../auth/authz";
 import { getCachedDealScore } from "../lib/dealScore";
 import { route } from "./handler";
 
 /** Ported from convex/matching.js. */
 export const matchingRouter = Router();
 
-async function attachDealFields(matches: Doc[]): Promise<Doc[]> {
+// scoreDetail is ~85% of a match row and only the opened property shows it (fetched via /by-listing);
+// list rows keep the one field the 割安 badge reads.
+const MATCH_LIST_COLUMNS =
+  "_id,_creationTime,userId,orderId,listingId,score,status,evaluation,marketAvgPricePerSqm:scoreDetail->marketAvgPricePerSqm";
+const STALE_MS = 14 * 24 * 60 * 60 * 1000;
+
+function slimMatch({ marketAvgPricePerSqm, ...m }: Doc): Doc {
+  return marketAvgPricePerSqm != null ? { ...m, scoreDetail: { marketAvgPricePerSqm } } : (m as Doc);
+}
+
+/** List rows: slim, and without listings the UI hides as taken down (scraped, unseen for 14 days; same rule as Orders.tsx isStale). */
+async function listRows(matches: Doc[]): Promise<Doc[]> {
+  return (await attachDealFields(matches.map(slimMatch), true)).filter((m) => !m._stale).map(({ _stale, ...m }) => m as Doc);
+}
+
+async function attachDealFields(matches: Doc[], markStale = false): Promise<Doc[]> {
   const listingIds = [...new Set(matches.map((m) => m.listingId).filter((id): id is string => Boolean(id)))];
   if (listingIds.length === 0) return matches;
 
@@ -15,7 +30,7 @@ async function attachDealFields(matches: Doc[]): Promise<Doc[]> {
   try {
     const rows = await db.selectIn(
       "listings",
-      "_id,dealScore,dealSignals,dealFlags,dealScoredAt",
+      markStale ? "_id,dealScore,dealSignals,dealFlags,dealScoredAt,source,lastSeenAt" : "_id,dealScore,dealSignals,dealFlags,dealScoredAt",
       "_id",
       listingIds,
     );
@@ -24,8 +39,13 @@ async function attachDealFields(matches: Doc[]): Promise<Doc[]> {
     // Migration 0014 may not exist in older deployments; fall back to memory cache.
   }
 
+  const now = Date.now();
   return matches.map((m) => {
-    const l = m.listingId ? byId.get(m.listingId) ?? getCachedDealScore(m.listingId) : null;
+    const row = m.listingId ? byId.get(m.listingId) : undefined;
+    if (markStale && row && row.source !== "email" && row.lastSeenAt != null && now - Number(row.lastSeenAt) > STALE_MS) {
+      return { ...m, _stale: true };
+    }
+    const l = row ?? (m.listingId ? getCachedDealScore(m.listingId) : null);
     if (!l || l.dealScore == null) return m;
     return {
       ...m,
@@ -38,7 +58,12 @@ async function attachDealFields(matches: Doc[]): Promise<Doc[]> {
 }
 
 // Lists are the newest 1000 rows (PostgREST max-rows); counts come from /summary.
-matchingRouter.get("/", route(async (req) => attachDealFields(await listOwned(req, "matching"))));
+matchingRouter.get("/", route(async (req) =>
+  listRows(await db.list("matching", {
+    where: { userId: requireUserId(req) },
+    order: { by: "_creationTime", desc: true },
+    columns: MATCH_LIST_COLUMNS,
+  }))));
 
 /** Per-order totals: { orderId, total, new24h, high, new24hHigh }[]. */
 matchingRouter.get("/summary", route(async (req) => {
@@ -62,10 +87,11 @@ matchingRouter.get("/by-order/:orderId", route(async (req) => {
   // column, so owning the order alone would not stop a legacy or mis-owned row
   // from leaking through.
   // All rows, not the newest 1000: big orders hold 10k+ matches.
-  return attachDealFields(
+  return listRows(
     await db.listAll("matching", {
       where: { orderId: req.params.orderId, userId },
       order: { by: "_creationTime", desc: true },
+      columns: MATCH_LIST_COLUMNS,
     }),
   );
 }));

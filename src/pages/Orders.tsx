@@ -1295,6 +1295,8 @@ export default function OrdersPage() {
   // Also started for ?focusListing= (email links), so the property row is cached by the time it opens.
   const openListingId = listingParam ?? searchParams.get("focusListing");
   const openListingFull = useQuery(api.listings.getByIds, openListingId ? { ids: [openListingId] } : SKIP);
+  // List rows carry a slim scoreDetail; the open property's full one comes with its own matches.
+  const openListingMatches = useQuery(api.matching.byListing, openListingId ? { listingId: openListingId } : SKIP);
   // The opening cover gives up after 15s, so a failed request falls back to the list instead of a stuck spinner.
   const [openGaveUpFor, setOpenGaveUpFor] = useState<string | null>(null);
   useEffect(() => {
@@ -4921,7 +4923,7 @@ export default function OrdersPage() {
                                         | undefined =
                                         scoreDetails[m._id] ??
                                         (
-                                          m as Doc<"matching"> & {
+                                          (openListingMatches?.find((x) => x._id === m._id) ?? m) as Doc<"matching"> & {
                                             scoreDetail?: EvaluationScoreDetail;
                                           }
                                         ).scoreDetail;
