@@ -1292,7 +1292,16 @@ export default function OrdersPage() {
   // The open property lives only in the URL (?listing=<listingId>): bookmarkable, links open it, back closes it.
   const listingParam = searchParams.get("listing");
   // The list loads slim rows; the open listing needs specs, email body and attachments.
-  const openListingFull = useQuery(api.listings.getByIds, listingParam ? { ids: [listingParam] } : SKIP);
+  // Also started for ?focusListing= (email links), so the property row is cached by the time it opens.
+  const openListingId = listingParam ?? searchParams.get("focusListing");
+  const openListingFull = useQuery(api.listings.getByIds, openListingId ? { ids: [openListingId] } : SKIP);
+  // The opening cover gives up after 15s, so a failed request falls back to the list instead of a stuck spinner.
+  const [openGaveUpFor, setOpenGaveUpFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openListingId) return;
+    const t = setTimeout(() => setOpenGaveUpFor(openListingId), 15_000);
+    return () => clearTimeout(t);
+  }, [openListingId]);
   const expandedMatch = listingParam
     ? (matches?.find((m) => m.listingId === listingParam)?._id ?? null)
     : null;
@@ -2879,6 +2888,16 @@ export default function OrdersPage() {
         isDetailView ? "space-y-2" : "space-y-5"
       }`}
     >
+      {/* A linked property opens on top of its order's list; cover the list until that can render. */}
+      {openGaveUpFor !== openListingId &&
+        (searchParams.get("focusListing") || (listingParam && (!matches || !listings))) &&
+        createPortal(
+          <div className="fixed inset-0 z-[80] flex items-center justify-center gap-2 bg-[var(--bg-page)] text-[var(--text-muted)]" role="status">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            物件を開いています…
+          </div>,
+          document.body,
+        )}
       {/* ── Page Header ── */}
       {isDetailView ? (
         <div className="space-y-2 px-5 md:px-6">
