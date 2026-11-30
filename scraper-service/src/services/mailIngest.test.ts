@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { parseGeminiJson, priceFromText } from "./mailIngest";
+import { parseGeminiJson, priceFromText, pickPdfParts, MAX_PDF_BYTES } from "./mailIngest";
 import { emailPriceMan } from "../lib/mailData";
 
 // Real failure from a sync: the unit glued onto a bare number.
@@ -34,4 +34,12 @@ console.log("mailIngest.test ok");
   assert.equal(c.price, null);
   assert.equal(d.price, 5000);
   console.log("priceFromText ok");
+}
+
+{
+  const MB = 1024 * 1024;
+  // Oversized scan skipped, total kept under 10MB, never more than 3.
+  assert.deepEqual(pickPdfParts([{ id: "big", size: MAX_PDF_BYTES + 1 }, { id: "a", size: 5 * MB }, { id: "b", size: 4 * MB }, { id: "c", size: 2 * MB }]), ["a", "b"]);
+  assert.deepEqual(pickPdfParts([1, 2, 3, 4].map((i) => ({ id: `p${i}`, size: 1000 }))), ["p1", "p2", "p3"]);
+  console.log("pickPdfParts ok");
 }

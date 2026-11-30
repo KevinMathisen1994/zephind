@@ -89,6 +89,7 @@ export interface DealScoreContext {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 const STALE_LISTING_MS = 14 * DAY_MS;
 
 function clamp01(x: number): number {
@@ -1033,7 +1034,7 @@ const LISTING_SCORE_COLUMNS = [
   "frontage", "zoning", "yield", "structure", "postedAt", "postedDateKind",
   "lastSeenAt", "dealType", "rent", "emailFrom", "floor", "previousPrice",
   "initialPrice", "priceDropPct", "priceDropped", "specs", "latitude",
-  "longitude", "mlitBenchmark", "dealScore", "dealSignals", "dealFlags", "dealScoredAt",
+  "longitude", "mlitBenchmark", "dealScore", "dealSignals", "dealFlags", "dealScoredAt", "userId",
 ].join(",");
 
 const LISTING_BASE_COLUMNS = [
@@ -1075,10 +1076,27 @@ async function checkDealScoreColumns(): Promise<boolean> {
   return hasDealScoreColumns;
 }
 
+// What the market/duplicate context reads from every listing. Full rows are ~6x larger (specs, description),
+// and only the scored targets need them. The four spec keys are the building-area fallbacks areaForMarketComparison reads.
+const AREA_SPEC_KEYS = ["建物面積", "延床面積", "延べ床面積", "建物延床面積"];
+const CONTEXT_COLUMNS = [
+  "_id", "url", "address", "ward", "price", "area", "landSize", "propertyType", "floor", "source",
+  "postedDateKind", "dealType", "rent", "station", "stationName", "latitude", "longitude", "lastSeenAt",
+  ...AREA_SPEC_KEYS.map((k, i) => `spec${i}:specs->>${k}`),
+].join(",");
+
 async function fetchAllListingsForBatch(includeDealColumns: boolean): Promise<Record<string, any>[]> {
+  const rows = await scanListings(CONTEXT_COLUMNS + (includeDealColumns ? ",dealScore,dealScoredAt" : ""));
+  return rows.map(({ spec0, spec1, spec2, spec3, ...l }) => {
+    const specs: Record<string, string> = {};
+    [spec0, spec1, spec2, spec3].forEach((v, i) => { if (typeof v === "string") specs[AREA_SPEC_KEYS[i]] = v; });
+    return { ...l, specs };
+  });
+}
+
+async function scanListings(cols: string): Promise<Record<string, any>[]> {
   const { db } = await import("../db");
   const PAGE = 1000;
-  const cols = includeDealColumns ? LISTING_SCORE_COLUMNS : LISTING_BASE_COLUMNS;
   const rows: Record<string, any>[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await db.raw
@@ -1292,13 +1310,16 @@ export async function scoreListingsBatch(opts: {
   if (idFilter && !opts.forceAllActive && !warm && canPersist) return empty;
   if (!idFilter && !opts.forceAllActive && canPersist) {
     const { db } = await import("../db");
-    const { data, error } = await db.raw
-      .from("listings")
-      .select("_id")
-      .or(`dealScoredAt.is.null,dealScoredAt.lt.${now - DAY_MS}`)
-      .or(`lastSeenAt.is.null,lastSeenAt.gte.${now - STALE_LISTING_MS}`)
-      .limit(1);
-    if (!error && (data ?? []).length === 0) return empty;
+    const exists = async (filter: (q: any) => any) => {
+      const { data, error } = await filter(db.raw.from("listings").select("_id")).limit(1);
+      return error ? true : (data ?? []).length > 0;
+    };
+    const active = (q: any) => q.or(`lastSeenAt.is.null,lastSeenAt.gte.${now - STALE_LISTING_MS}`);
+    const stale = await exists((q) => active(q).lt("dealScoredAt", now - DAY_MS));
+    // New listings wait up to an hour so a busy scrape day costs one scan per hour, not one per 15-minute tick.
+    const due = stale || ((await exists((q) => active(q).is("dealScoredAt", null)))
+      && !(await exists((q) => q.gte("dealScoredAt", now - HOUR_MS))));
+    if (!due) return empty;
   }
 
   if (idFilter && !opts.forceAllActive && warm && cachedBatchContext) {
@@ -1310,7 +1331,7 @@ export async function scoreListingsBatch(opts: {
   } else {
     allListings = await fetchAllListingsForBatch(canPersist);
     context = await getBatchContext(allListings, now, Boolean(opts.forceAllActive));
-    targets = allListings.filter((l) => {
+    const picked = allListings.filter((l) => {
       if (idFilter) return idFilter.has(l._id);
       if (opts.forceAllActive) {
         return l.lastSeenAt == null || now - Number(l.lastSeenAt) <= STALE_LISTING_MS;
@@ -1318,6 +1339,11 @@ export async function scoreListingsBatch(opts: {
       if (l.lastSeenAt != null && now - Number(l.lastSeenAt) > STALE_LISTING_MS) return false;
       return l.dealScore == null || l.dealScoredAt == null || now - Number(l.dealScoredAt) >= DAY_MS;
     });
+    // Scoring reads title/description/specs, which the context scan leaves out.
+    const { db } = await import("../db");
+    targets = picked.length
+      ? await db.selectIn("listings", canPersist ? LISTING_SCORE_COLUMNS : LISTING_BASE_COLUMNS, "_id", picked.map((l) => l._id))
+      : [];
   }
 
   const scoredResults: { listing: Record<string, any>; result: DealScoreResult }[] = [];

@@ -600,6 +600,23 @@ export interface FetchedMessage {
   junk?: boolean;
 }
 
+// Each PDF sits in memory ~5x (Gmail JSON, Buffer, base64 for Gemini, request body); a 20MB scan alone
+// blew the edge worker's memory limit. A マイソク is well under this; bigger files are body-only.
+export const MAX_PDF_BYTES = 6 * 1024 * 1024;
+const MAX_PDF_TOTAL_BYTES = 10 * 1024 * 1024;
+
+/** Attachment ids to download: at most 3, each and in total under the memory caps. */
+export function pickPdfParts(parts: { id: string; size: number }[]): string[] {
+  const out: string[] = [];
+  let total = 0;
+  for (const p of parts) {
+    if (out.length >= 3 || p.size > MAX_PDF_BYTES || total + p.size > MAX_PDF_TOTAL_BYTES) continue;
+    total += p.size;
+    out.push(p.id);
+  }
+  return out;
+}
+
 async function fetchGmailMessage(accessToken: string, id: string): Promise<FetchedMessage> {
   const res = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`,
@@ -617,7 +634,7 @@ async function fetchGmailMessage(accessToken: string, id: string): Promise<Fetch
   );
 
   const { bodyText, bodyHtml } = extractGmailBody(msg.payload);
-  const pdfParts: string[] = [];
+  const pdfParts: { id: string; size: number }[] = [];
   // Every named part, PDF or not — the inspector shows what a message actually
   // carried, so "the データ is in the Excel sheet" is visible rather than looking
   // like an empty email.
@@ -633,14 +650,14 @@ async function fetchGmailMessage(accessToken: string, id: string): Promise<Fetch
       });
     }
     if (part.mimeType === "application/pdf" && part.body?.attachmentId) {
-      pdfParts.push(part.body.attachmentId);
+      pdfParts.push({ id: part.body.attachmentId, size: part.body.size || 0 });
     }
     (part.parts || []).forEach(walk);
   };
   walk(msg.payload);
 
   const pdfBuffers: Buffer[] = [];
-  for (const attachmentId of pdfParts.slice(0, 3)) {
+  for (const attachmentId of pickPdfParts(pdfParts)) {
     try {
       const attRes = await fetch(
         `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}/attachments/${attachmentId}`,
@@ -949,7 +966,6 @@ export async function syncOneAccount(account: Doc, options: any = {}) {
       }
       messagesWithListings++;
 
-      const newListingIds: string[] = [];
       for (let i = 0; i < extracted.length; i++) {
         const item = extracted[i];
         if (!item.address && !item.title) continue;
@@ -975,10 +991,8 @@ export async function syncOneAccount(account: Doc, options: any = {}) {
           })),
           matchedOrderIds: matchedOrderIndices.map((idx: number) => orders[idx].orderId),
         });
-        if (saved.created) newListingIds.push(saved.listingId);
         listingsFound++;
       }
-      mailData.scoreNewEmailListings(account.userId, newListingIds, msg.subject);
       await mailData.markMessageProcessed(account.provider, id, account.userId, stored);
     } catch (e: any) {
       const message = e instanceof Error ? e.message : String(e);

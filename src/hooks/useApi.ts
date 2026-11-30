@@ -47,6 +47,7 @@ export function useApiQuery<Args, Result>(
       return typeof ri === "function" ? ri(query.state.data) : ri;
     },
     placeholderData: opts?.keepPrevious ? keepPreviousData : undefined,
+    ...(ep.noFocusRefetch ? { refetchOnWindowFocus: false } : {}),
   });
 
   // `undefined` while loading, matching what Convex's useQuery returned — the

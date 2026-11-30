@@ -8,7 +8,7 @@
  * directly.
  */
 import { db, type Doc } from "../db";
-import { scoreListingsBatch } from "./dealScore";
+import type { DealScoreResult } from "./dealScore";
 import { dispatchHotMatchAlerts } from "../services/alertNotifier";
 
 // Mirrors the PROVIDERS map in ../services/mailIngest.ts (label + which env
@@ -260,20 +260,20 @@ export async function saveEmailListing(args: {
 }
 
 /**
- * Scores a message's new listings in one batch and alerts on hot ones. One call per message, not per listing:
- * each cold-cache call scans every listing, and 27 concurrent ones blew the edge worker's CPU limit.
+ * Alerts on email listings that just got their first deal score >= 60. Called from the cron's scoring pass:
+ * scoring at ingest time cost a full listings scan per message on a cold edge worker.
  */
-export function scoreNewEmailListings(userId: string, listingIds: string[], emailSubject?: string) {
-  if (listingIds.length === 0) return;
-  void scoreListingsBatch({ listingIds })
-    .then(async (summary) => {
-      const hot = summary.results.filter((hit) => hit.result.score >= 60);
-      if (hot.length === 0) return;
-      await dispatchHotMatchAlerts(
+export async function alertHotEmailListings(results: { listing: Record<string, any>; result: DealScoreResult }[]) {
+  // dealScore on the row is the value before this pass, so null means first scoring: each listing alerts once.
+  const hot = results.filter(
+    (r) => r.listing.source === "email" && r.listing.dealScore == null && r.listing.userId && r.result.score >= 60,
+  );
+  if (hot.length === 0) return;
+  await dispatchHotMatchAlerts(
         hot.map(({ listing: l, result }) => ({
-          userId,
+          userId: l.userId,
           listingId: l._id,
-          title: l.title || l.address || emailSubject,
+          title: l.title || l.address,
           address: l.address,
           price: l.price,
           yield: l.yield,
@@ -284,9 +284,7 @@ export function scoreNewEmailListings(userId: string, listingIds: string[], emai
           source: "メール直接紹介",
           orderName: result.signals.map((s) => s.reason).slice(0, 2).join(" / ") || "業者メール速報",
         })),
-      );
-    })
-    .catch(() => {});
+  );
 }
 
 /**

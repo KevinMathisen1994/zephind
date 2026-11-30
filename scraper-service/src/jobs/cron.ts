@@ -3,6 +3,7 @@ import { syncAllAccounts } from "../services/mailIngest";
 import { evaluateUnevaluatedMatches } from "../api/evaluate";
 import { backfillSpecs } from "../lib/listingSpecs";
 import { scoreListingsBatch } from "../lib/dealScore";
+import { alertHotEmailListings } from "../lib/mailData";
 
 /**
  * Scheduled mailbox sync and server-side match evaluation. Ported from convex/crons.js.
@@ -76,6 +77,7 @@ export async function runBackgroundTasks() {
     if (summary.scoredCount > 0) {
       logger.info(`[cron] dealScore computed for ${summary.scoredCount} listing(s)`);
     }
+    await alertHotEmailListings(summary.results);
   } catch (e) {
     logger.error("[cron] dealScore batch failed: " + ((e as Error).stack || e));
   }

@@ -17,6 +17,8 @@ export interface Endpoint<Args = any, Result = any> {
   invalidates?: string[];
   /** Poll interval in ms for reads that must notice out-of-band writes. */
   refetchInterval?: number;
+  /** Big reads (an order's matches/listings are ~10MB) that must not re-download on every tab focus; mutations still invalidate them. */
+  noFocusRefetch?: boolean;
   /** Phantom, for inference at call sites. */
   __result?: Result;
 }
@@ -102,7 +104,7 @@ export const api = {
     // that proxies reliably accept.
     getByIds: endpoint({
       method: "POST", key: "listings.getByIds", path: () => "/api/listings/by-ids",
-      body: (a) => ({ ids: a.ids }),
+      body: (a) => ({ ids: a.ids }), noFocusRefetch: true,
     }),
     remove: endpoint({
       method: "DELETE", key: "listings.remove", path: (a) => `/api/listings/${id(a)}`,
@@ -113,8 +115,8 @@ export const api = {
   matching: {
     // Not polled by default (each call is ~1MB, and polling it blew the Supabase egress quota).
     // Orders polls them only while a scrape is running and refetches once when it ends.
-    list: endpoint({ method: "GET", key: "matching", path: () => "/api/matching" }),
-    byOrder: endpoint({ method: "GET", key: "matching", path: (a) => `/api/matching/by-order/${encodeURIComponent(a.orderId)}` }),
+    list: endpoint({ method: "GET", key: "matching", path: () => "/api/matching", noFocusRefetch: true }),
+    byOrder: endpoint({ method: "GET", key: "matching", path: (a) => `/api/matching/by-order/${encodeURIComponent(a.orderId)}`, noFocusRefetch: true }),
     // Real per-order counts; list returns only the newest 1000 rows.
     summary: endpoint<void, { orderId: string; total: number; new24h: number; high: number; new24hHigh: number }[]>({
       method: "GET", key: "matching", path: () => "/api/matching/summary", refetchInterval: 300_000,
