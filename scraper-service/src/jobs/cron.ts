@@ -19,8 +19,6 @@ import { scoreListingsBatch } from "../lib/dealScore";
  * sync, hence MAIL_SYNC_ENABLED for the replicas that should not run it.
  */
 const INTERVAL_MS = 15 * 60 * 1000;
-const DEAL_SCORE_DAILY_MS = 24 * 60 * 60 * 1000;
-let lastDailyDealScoreAt = 0;
 
 export function startCrons() {
   if (process.env.MAIL_SYNC_ENABLED === "false") {
@@ -72,9 +70,9 @@ export async function runBackgroundTasks() {
   }
 
   try {
-    const forceAllActive = Date.now() - lastDailyDealScoreAt >= DEAL_SCORE_DAILY_MS;
-    const summary = await scoreListingsBatch({ forceAllActive });
-    if (forceAllActive) lastDailyDealScoreAt = Date.now();
+    // Rescores what is unscored or over a day old. No in-memory "daily" timer: edge workers are cold on
+    // every pg_cron call, so that timer forced a full rescore every 15 minutes.
+    const summary = await scoreListingsBatch({});
     if (summary.scoredCount > 0) {
       logger.info(`[cron] dealScore computed for ${summary.scoredCount} listing(s)`);
     }

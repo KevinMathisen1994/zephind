@@ -1285,7 +1285,23 @@ export async function scoreListingsBatch(opts: {
   let targets: Record<string, any>[];
   let context: DealScoreContext;
 
-  if (idFilter && !opts.forceAllActive && cachedBatchContext && now - cachedBatchContext.at < CONTEXT_TTL_MS) {
+  const empty: BatchScoreSummary = { totalScanned: 0, scoredCount: 0, persistedCount: 0, results: [] };
+  const warm = cachedBatchContext && now - cachedBatchContext.at < CONTEXT_TTL_MS;
+  // Each full scan downloads the whole listings table (~25MB of egress). New listings stay unscored
+  // until the cron picks them up instead of each ingest on a cold edge worker paying for its own scan.
+  if (idFilter && !opts.forceAllActive && !warm && canPersist) return empty;
+  if (!idFilter && !opts.forceAllActive && canPersist) {
+    const { db } = await import("../db");
+    const { data, error } = await db.raw
+      .from("listings")
+      .select("_id")
+      .or(`dealScoredAt.is.null,dealScoredAt.lt.${now - DAY_MS}`)
+      .or(`lastSeenAt.is.null,lastSeenAt.gte.${now - STALE_LISTING_MS}`)
+      .limit(1);
+    if (!error && (data ?? []).length === 0) return empty;
+  }
+
+  if (idFilter && !opts.forceAllActive && warm && cachedBatchContext) {
     const { db } = await import("../db");
     const cols = canPersist ? LISTING_SCORE_COLUMNS : LISTING_BASE_COLUMNS;
     targets = await db.selectIn("listings", cols, "_id", [...idFilter]);
@@ -1299,6 +1315,7 @@ export async function scoreListingsBatch(opts: {
       if (opts.forceAllActive) {
         return l.lastSeenAt == null || now - Number(l.lastSeenAt) <= STALE_LISTING_MS;
       }
+      if (l.lastSeenAt != null && now - Number(l.lastSeenAt) > STALE_LISTING_MS) return false;
       return l.dealScore == null || l.dealScoredAt == null || now - Number(l.dealScoredAt) >= DAY_MS;
     });
   }

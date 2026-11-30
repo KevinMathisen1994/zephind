@@ -15,4 +15,5 @@
  */
 import dotenv from "dotenv";
 
-dotenv.config();
+// override: a stale value exported in the shell (e.g. an old project URL) must not beat .env.
+dotenv.config({ override: true });
