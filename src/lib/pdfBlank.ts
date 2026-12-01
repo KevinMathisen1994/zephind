@@ -1,6 +1,6 @@
 import * as pdfjs from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, degrees } from "pdf-lib";
 import { type Run, type RunStyle, layoutRuns } from "./richText";
 import type { SignatureFields, SignatureLine, SignatureStyles } from "./signature";
 
@@ -98,6 +98,14 @@ export async function pdfText(bytes: ArrayBuffer) {
   } finally {
     await doc.destroy();
   }
+}
+
+/** Same document with one page turned by delta degrees; pdf.js then renders, detects and exports it upright. */
+export async function rotatePage(doc: PdfDoc, pageIndex: number, delta: 90 | -90) {
+  const src = await PDFDocument.load(await doc.getData(), { ignoreEncryption: true });
+  const page = src.getPage(pageIndex);
+  page.setRotation(degrees((page.getRotation().angle + delta + 360) % 360));
+  return loadPdf((await src.save()).slice().buffer);
 }
 
 export async function renderPage(doc: PdfDoc, pageIndex: number, scale: number, canvas = document.createElement("canvas")) {

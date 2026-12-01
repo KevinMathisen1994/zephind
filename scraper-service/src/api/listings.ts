@@ -85,6 +85,7 @@ listingsRouter.post("/", route(async (req) => {
   if (fields.address && fields.price) {
     const existing = await db.first("listings", {
       where: { address: fields.address, price: fields.price },
+      columns: "_id",
     });
     if (existing) return existing._id;
   }

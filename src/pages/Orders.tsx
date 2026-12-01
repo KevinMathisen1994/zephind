@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { formatMan } from "../lib/utils";
 import { createPortal } from "react-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { focusManager, useQueryClient } from "@tanstack/react-query";
 // Aliased so the call sites below read unchanged. useAction and useMutation
 // are the same hook now: both just POST to the backend.
 import {
@@ -1232,6 +1232,7 @@ export default function OrdersPage() {
   useEffect(() => {
     let cancelled = false;
     const poll = async () => {
+      if (!focusManager.isFocused()) return; // hidden or idle tab
       try {
         const r = (await getRecentRuns({})) as
           | { runs?: any[]; error?: string }

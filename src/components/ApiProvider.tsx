@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { useAuth } from "@clerk/clerk-react";
 import { setTokenGetter } from "../lib/apiClient";
 
@@ -22,6 +22,27 @@ const queryClient = new QueryClient({
       },
     },
   },
+});
+
+// Hidden or untouched for 10 min counts as unfocused, which pauses every
+// refetchInterval; the next interaction refetches stale queries.
+const IDLE_MS = 10 * 60_000;
+const ACTIVITY_EVENTS = ["visibilitychange", "pointermove", "pointerdown", "keydown", "wheel", "scroll", "touchstart"];
+focusManager.setEventListener((setFocused) => {
+  let timer: number | undefined;
+  const update = () => {
+    window.clearTimeout(timer);
+    if (document.hidden) return setFocused(false);
+    setFocused(true);
+    timer = window.setTimeout(() => setFocused(false), IDLE_MS);
+  };
+  // capture: element scrolls don't bubble to window
+  ACTIVITY_EVENTS.forEach((e) => window.addEventListener(e, update, { capture: true, passive: true }));
+  update();
+  return () => {
+    window.clearTimeout(timer);
+    ACTIVITY_EVENTS.forEach((e) => window.removeEventListener(e, update, { capture: true }));
+  };
 });
 
 /** Registers Clerk's token getter for apiFetch, inside a ClerkProvider. */

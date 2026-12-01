@@ -483,7 +483,7 @@ ingestRouter.post("/scrape", route(async (req) => {
   // No url: fall back to the address+price check listings.create uses. Only a
   // handful of listings per run lack a url.
   for (const doc of noUrlDocs) {
-    const existing = await db.first("listings", { where: { address: doc.address, price: doc.price } });
+    const existing = await db.first("listings", { where: { address: doc.address, price: doc.price }, columns: "_id" });
     if (existing) {
       listingsSkipped++;
       continue;

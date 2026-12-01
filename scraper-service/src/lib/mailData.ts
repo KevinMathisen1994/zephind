@@ -194,7 +194,7 @@ export async function saveEmailListing(args: {
   emailAttachments?: EmailAttachment[];
   matchedOrderIds: string[];
 }) {
-  const existing = await db.first("listings", { where: { url: args.url } });
+  const existing = await db.first("listings", { where: { url: args.url }, columns: "_id,userId" });
 
   let listingId: string;
   if (existing) {
