@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formatMan } from "../lib/utils";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -401,7 +402,8 @@ export function PropertyHazardModal({
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(listing.address)}`
     : `https://www.google.com/maps/@${coords.lat},${coords.lng},17z`;
 
-  return (
+  // Portal: the listing detail is portaled to body, so an in-tree modal sits under it.
+  return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
       {/* ── Substantially Enlarged Modal Card (1500px Max, 94vh) ── */}
       <div className="relative w-[96vw] max-w-[1550px] h-[94vh] max-h-[94vh] flex flex-col rounded-3xl bg-white shadow-2xl border border-slate-200/90 overflow-hidden">
@@ -880,6 +882,7 @@ export function PropertyHazardModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
