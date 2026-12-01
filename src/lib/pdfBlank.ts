@@ -100,6 +100,46 @@ export async function pdfText(bytes: ArrayBuffer) {
   }
 }
 
+/**
+ * Moves a page's edits along with a 90° page turn. W/H: the page size in pt before the turn.
+ * Boxes cover page content, so they turn with it. Text, images and signatures stay upright
+ * at the same pt size; each group's center follows the content.
+ */
+export function rotateAnnotations(anns: Annotation[], pageIndex: number, W: number, H: number, delta: 90 | -90): Annotation[] {
+  // Point in pt on the old page -> pt on the new page (new page is H wide, W tall).
+  const turn = (X: number, Y: number) => (delta === 90 ? { X: H - Y, Y: X } : { X: Y, Y: W - X });
+  const upright = (a: Annotation) => a.kind !== "box" || !!a.group;
+  const groupKey = (a: Annotation) => a.group ?? a.id;
+  // Physical bbox center per group, so grouped pieces keep their layout.
+  const centers = new Map<string, { X: number; Y: number }>();
+  for (const key of new Set(anns.filter((a) => a.pageIndex === pageIndex && upright(a)).map(groupKey))) {
+    const ms = anns.filter((a) => a.pageIndex === pageIndex && upright(a) && groupKey(a) === key);
+    const x0 = Math.min(...ms.map((a) => a.x * W)), x1 = Math.max(...ms.map((a) => (a.x + a.w) * W));
+    const y0 = Math.min(...ms.map((a) => a.y * H)), y1 = Math.max(...ms.map((a) => (a.y + a.h) * H));
+    centers.set(key, { X: (x0 + x1) / 2, Y: (y0 + y1) / 2 });
+  }
+  return anns.map((a) => {
+    if (a.pageIndex !== pageIndex) return a;
+    if (!upright(a)) {
+      const p = delta === 90 ? turn(a.x * W, (a.y + a.h) * H) : turn((a.x + a.w) * W, a.y * H);
+      return { ...a, x: p.X / H, y: p.Y / W, w: (a.h * H) / H, h: (a.w * W) / W };
+    }
+    const c = centers.get(groupKey(a))!;
+    const nc = turn(c.X, c.Y);
+    const k = W / H; // width-relative sizes: old width W, new width H
+    return {
+      ...a,
+      x: (nc.X + a.x * W - c.X) / H,
+      y: (nc.Y + a.y * H - c.Y) / W,
+      w: (a.w * W) / H,
+      h: (a.h * H) / W,
+      ...(a.fontSize != null && { fontSize: a.fontSize * k }),
+      ...(a.runs && { runs: a.runs.map((r) => (r.size != null ? { ...r, size: r.size * k } : r)) }),
+      ...(a.signature && { signature: { ...a.signature, ...(a.signature.sx != null && { sx: a.signature.sx * k }), ...(a.signature.sy != null && { sy: a.signature.sy / k }) } }),
+    };
+  });
+}
+
 /** Same document with one page turned by delta degrees; pdf.js then renders, detects and exports it upright. */
 export async function rotatePage(doc: PdfDoc, pageIndex: number, delta: 90 | -90) {
   const src = await PDFDocument.load(await doc.getData(), { ignoreEncryption: true });

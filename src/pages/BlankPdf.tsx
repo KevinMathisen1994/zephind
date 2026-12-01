@@ -6,7 +6,7 @@ import { useApiMutation, useApiQuery } from "../hooks/useApi";
 import { api } from "../lib/api";
 import {
   type Annotation, type PdfDoc, FONTS, FONTS_CSS_URL, LINE_HEIGHT, OUTLINE_WIDTH, fontCss,
-  type Drop, type ImageDrop, IMAGE_MIME, type ItemTemplate, templateAnns, type PlacedSignature, type SavedImage, exportPdf, fileToSavedImage, findTextBoxes, loadPdf, rotatePage, pageImagesForAi, renderPage, runsOf,
+  type Drop, type ImageDrop, IMAGE_MIME, type ItemTemplate, templateAnns, type PlacedSignature, type SavedImage, exportPdf, fileToSavedImage, findTextBoxes, loadPdf, rotateAnnotations, rotatePage, pageImagesForAi, renderPage, runsOf,
 } from "../lib/pdfBlank";
 import {
   type Run, type RunStyle, clearRunStyle, getSelectionOffsets, normalizeRuns, plainText, readRuns, setSelectionOffsets, styleRange, writeRuns,
@@ -17,7 +17,8 @@ import { logoPng, renderSignature } from "../lib/signature";
 import { type Restack, restack } from "../lib/restack";
 
 type Tool = "select" | "box" | "outline" | "text";
-interface LoadedPdf { name: string; doc: PdfDoc; widths: number[] }
+// refWidth: widest page at load, fixed so a rotated page keeps its on-screen scale.
+interface LoadedPdf { name: string; doc: PdfDoc; widths: number[]; refWidth: number }
 // `recorded` is set once the undo snapshot for this drag exists, so a plain click adds no history.
 // Resize modes name the edges being dragged (n/s/e/w, two for a corner); the others stay fixed.
 // autoW: a text box without a set width, which stays auto-width when scaled from a corner. members: everything a move drags along.
@@ -296,7 +297,8 @@ export default function BlankPdfPage() {
     }
     try {
       const doc = await loadPdf(await file.arrayBuffer());
-      setPdf({ name: file.name, doc, widths: await pageWidths(doc) });
+      const widths = await pageWidths(doc);
+      setPdf({ name: file.name, doc, widths, refWidth: Math.max(...widths) });
       setEd({ anns: [], past: [], future: [] });
       setSelectedId(null);
       setMessage(null);
@@ -305,17 +307,17 @@ export default function BlankPdfPage() {
     }
   };
 
-  // Edits are page fractions of the unrotated page, so turning an edited page would misplace them.
   const turnPage = async (i: number, delta: 90 | -90) => {
     if (!pdf) return;
-    if (anns.some((a) => a.pageIndex === i)) {
-      setMessage("編集済みのページは回転できません。回転してから編集してください");
-      return;
-    }
     try {
+      const { width: W, height: H } = (await pdf.doc.getPage(i + 1)).getViewport({ scale: 1 });
       const doc = await rotatePage(pdf.doc, i, delta);
       void pdf.doc.destroy();
       setPdf({ ...pdf, doc, widths: await pageWidths(doc) });
+      // Edits are page fractions, so they and every undo snapshot move with the page.
+      const turn = (list: Annotation[]) => rotateAnnotations(list, i, W, H, delta);
+      setEd((e) => ({ anns: turn(e.anns), past: e.past.map(turn), future: e.future.map(turn) }));
+      setEditingIdRaw(null);
       setMessage(null);
     } catch (e) {
       setMessage(`ページを回転できませんでした: ${(e as Error).message}`);
@@ -650,10 +652,17 @@ export default function BlankPdfPage() {
           {/* Children center with mx-auto, not items-center, so a zoomed page scrolls instead of clipping its left side. */}
           <div className="flex flex-col gap-6 overflow-x-auto pb-10">
             {pdf.widths.map((widthPt, i) => (
+              <div key={`${pdf.name}-${i}`} className="flex flex-col gap-2">
+              {/* Above the page, not on it: a page turned wide would scroll the controls out of view. */}
+              <div className="mx-auto flex w-fit items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2 py-1 text-[13px] font-semibold text-slate-700 shadow-sm">
+                <span className="pr-1">{pdf.widths.length > 1 ? `${i + 1}ページ目を回転` : "回転"}</span>
+                <IconButton label="左に回転" onClick={() => void turnPage(i, -90)}><RotateCcw className="h-4 w-4" /></IconButton>
+                <IconButton label="右に回転" onClick={() => void turnPage(i, 90)}><RotateCw className="h-4 w-4" /></IconButton>
+              </div>
               <PageView
-                key={`${pdf.name}-${i}`}
                 doc={pdf.doc}
                 zoom={zoom}
+                fit={widthPt / pdf.refWidth}
                 pageIndex={i}
                 anns={anns.filter((a) => a.pageIndex === i)}
                 tool={tool}
@@ -670,7 +679,6 @@ export default function BlankPdfPage() {
                   if (a.kind === "text") setEditingId(a.id);
                   setTool("select");
                 }}
-                onRotate={(delta) => void turnPage(i, delta)}
                 onDragStart={snapshot}
                 patch={patch}
                 onRemove={(id) => setAnns((prev) => prev.filter((a) => a.id !== id))}
@@ -706,6 +714,7 @@ export default function BlankPdfPage() {
                   setImgOpen(false);
                 }}
               />
+              </div>
             ))}
           </div>
 
@@ -769,6 +778,8 @@ function overlap(a: { x: number; y: number; w: number; h: number }, b: { x: numb
 function PageView(props: {
   doc: PdfDoc;
   zoom: number;
+  /** Page width relative to the reference width. */
+  fit: number;
   pageIndex: number;
   anns: Annotation[];
   tool: Tool;
@@ -778,7 +789,6 @@ function PageView(props: {
   onEdit: (id: string | null) => void;
   onCreate: (a: Annotation) => void;
   onDragStart: () => void;
-  onRotate: (delta: 90 | -90) => void;
   patch: (id: string, p: Partial<Annotation>) => void;
   onRemove: (id: string) => void;
   onMenu: (m: { id: string; x: number; y: number }) => void;
@@ -788,7 +798,7 @@ function PageView(props: {
   /** pageAspect is height / width, to keep the image's proportions in page fractions. */
   onDropImage: (drop: Drop, x: number, y: number, pageAspect: number) => void;
 }) {
-  const { doc, zoom, pageIndex, anns, tool, selectedId, editingId, onSelect, onEdit, onCreate, onDragStart, onRotate, patch, onRemove, onMenu, onUngroupSignature, onEditorEl, onSignatureResize, onDropImage } = props;
+  const { doc, zoom, fit, pageIndex, anns, tool, selectedId, editingId, onSelect, onEdit, onCreate, onDragStart, patch, onRemove, onMenu, onUngroupSignature, onEditorEl, onSignatureResize, onDropImage } = props;
   const canvasBoxRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -883,13 +893,8 @@ function PageView(props: {
   };
 
   return (
-    <div className="group relative mx-auto shrink-0 shadow-md" style={{ containerType: "inline-size", width: `calc(min(100%, 1000px) * ${zoom})` }}>
+    <div className="relative mx-auto shrink-0 shadow-md" style={{ containerType: "inline-size", width: `calc(min(100%, 1000px) * ${zoom * fit})` }}>
       <div ref={canvasBoxRef} className="bg-white" />
-      <div className="absolute right-2 top-2 z-30 flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2 py-1 text-[13px] font-semibold text-slate-700 shadow-md">
-        <span className="pr-1">回転</span>
-        <IconButton label="左に回転" onClick={() => onRotate(-90)}><RotateCcw className="h-4 w-4" /></IconButton>
-        <IconButton label="右に回転" onClick={() => onRotate(90)}><RotateCw className="h-4 w-4" /></IconButton>
-      </div>
       <div
         ref={overlayRef}
         className={`absolute inset-0 ${tool === "select" ? "" : "cursor-crosshair"}`}
