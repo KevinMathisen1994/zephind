@@ -16,6 +16,7 @@ import { ordersRouter } from "./api/orders";
 import { propertiesRouter } from "./api/properties";
 import { proposalsRouter } from "./api/proposals";
 import { savedListingsRouter } from "./api/savedListings";
+import { hiddenListingsRouter } from "./api/hiddenListings";
 import { scrapeTriggerRouter } from "./api/scrapeTrigger";
 import { scraperHealthRouter } from "./api/scraperHealth";
 import { alertSettingsRouter } from "./api/alertSettings";
@@ -66,6 +67,7 @@ export function createApiApp() {
   app.use("/api/listings", listingsRouter);
   app.use("/api/matching", matchingRouter);
   app.use("/api/saved-listings", savedListingsRouter);
+  app.use("/api/hidden-listings", hiddenListingsRouter);
   app.use("/api/proposals", proposalsRouter);
   app.use("/api/properties", propertiesRouter);
   app.use("/api/email-settings", emailSettingsRouter);

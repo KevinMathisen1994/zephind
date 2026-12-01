@@ -128,6 +128,13 @@ export const api = {
     }),
   },
 
+  hiddenListings: {
+    list: endpoint({ method: "GET", key: "hiddenListings", path: () => "/api/hidden-listings" }),
+    set: endpoint({
+      method: "POST", key: "hiddenListings.set", path: () => "/api/hidden-listings/set",
+      body: (a) => a, invalidates: ["hiddenListings"],
+    }),
+  },
   savedListings: {
     list: endpoint({ method: "GET", key: "savedListings", path: () => "/api/saved-listings" }),
     savedListingIds: endpoint({ method: "GET", key: "savedListings.ids", path: () => "/api/saved-listings/ids" }),

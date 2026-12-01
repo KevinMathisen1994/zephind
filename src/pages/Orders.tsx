@@ -54,6 +54,8 @@ import {
   Cloud,
   Laptop,
   Star,
+  EyeOff,
+  Eye,
   Paperclip,
   AlertTriangle,
   TrendingDown,
@@ -594,6 +596,11 @@ function buildListingFilters(
   return chips.length > 1 ? chips : [];
 }
 
+/** Same property across portals: what the list already dedupes on. */
+function listingDupKey(l: Doc<"listings"> | undefined): string | undefined {
+  return l?.address && l.price && l.area != null ? `${l.address}|${l.price}|${l.area}` : undefined;
+}
+
 /** Does a match pass the chip the user picked? */
 function passesListingFilter(
   filterKey: string,
@@ -1009,6 +1016,14 @@ export default function OrdersPage() {
     () => new Set((savedListingIds ?? []).filter(Boolean) as string[]),
     [savedListingIds],
   );
+
+  // 非表示: per user, across every order. dupKey also catches the same property from another portal.
+  const hiddenRows = useQuery(api.hiddenListings.list) as { listingId: string; dupKey: string | null }[] | undefined;
+  const setListingHidden = useMutation(api.hiddenListings.set);
+  const hiddenSets = useMemo(() => ({
+    ids: new Set((hiddenRows ?? []).map((r) => r.listingId)),
+    keys: new Set((hiddenRows ?? []).map((r) => r.dupKey).filter(Boolean) as string[]),
+  }), [hiddenRows]);
 
   const matchListingIds = useMemo(() => {
     if (!matches) return [];
@@ -2743,11 +2758,17 @@ export default function OrdersPage() {
     );
   };
   /** The matches the list actually shows: no stale listings, one row per same property. Counts use this too. */
+  const isHiddenMatch = (m: Doc<"matching">) => {
+    if (m.listingId && hiddenSets.ids.has(m.listingId)) return true;
+    const k = listingDupKey(matchedListing(m.listingId ?? ""));
+    return !!k && hiddenSets.keys.has(k);
+  };
   const shownMatches = (list: Doc<"matching">[]) => {
     const seenKeys = new Set<string>();
     return list.filter((m) => {
       const l = matchedListing(m.listingId ?? "");
       if (isStale(l)) return false;
+      if (isHiddenMatch(m)) return false;
       if (!l?.address || !l.price || l.area == null) return true;
       const k = `${l.address}|${l.price}|${l.area}`;
       if (seenKeys.has(k)) return false;
@@ -4592,11 +4613,19 @@ export default function OrdersPage() {
                                   {(() => {
                                     const scoreOf = (m: Doc<"matching">) =>
                                       matchScore(m, evaluations);
-                                    const chips = buildListingFilters(
-                                      shownMatches(orderMatchList),
+                                    const shown = shownMatches(orderMatchList);
+                                    let chips = buildListingFilters(
+                                      shown,
                                       matchedListing,
                                       scoreOf,
                                     );
+                                    const hiddenCount = orderMatchList.filter(
+                                      (m) => isHiddenMatch(m) && !isStale(matchedListing(m.listingId ?? "")),
+                                    ).length;
+                                    if (hiddenCount > 0) {
+                                      if (chips.length === 0) chips = [{ key: "all", label: "すべて", count: shown.length }];
+                                      chips = [...chips, { key: "hidden", label: "非表示", count: hiddenCount }];
+                                    }
                                     if (chips.length === 0) return null;
                                     const active =
                                       listFilter[order._id] ?? "all";
@@ -4751,6 +4780,9 @@ export default function OrdersPage() {
                                       isStale(matchedListing(m.listingId ?? ""))
                                     )
                                       return false;
+                                    // The 非表示 tab shows only hidden ones; every other tab leaves them out.
+                                    if (activeFilter === "hidden") return isHiddenMatch(m);
+                                    if (isHiddenMatch(m)) return false;
                                     return passesListingFilter(
                                       activeFilter,
                                       m,
@@ -6769,6 +6801,30 @@ export default function OrdersPage() {
                                                 </div>
                                                 <div className="sticky bottom-0 z-10 mt-auto border-t border-[var(--border-subtle)] bg-white">
                                                   <div className="mx-auto flex max-w-5xl items-center justify-end gap-3 px-5 py-3">
+                                                    {m.listingId && (() => {
+                                                      const hidden = isHiddenMatch(m);
+                                                      return (
+                                                        <button
+                                                          type="button"
+                                                          onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            if (!hidden && !window.confirm("この物件を非表示にしますか？\nすべての依頼の検索結果から外れ、「非表示」タブに移ります。")) return;
+                                                            void setListingHidden({ listingId: m.listingId, dupKey: listingDupKey(listing), hidden: !hidden });
+                                                            // Last one un-hidden: the 非表示 tab disappears, so don't leave the list on it.
+                                                            if (hidden && orderMatchList.filter(isHiddenMatch).length <= 1) setListFilter((prev) => ({ ...prev, [order._id]: "all" }));
+                                                            handleCloseExpanded();
+                                                          }}
+                                                          className={`mr-auto inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${
+                                                            hidden
+                                                              ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                                              : "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
+                                                          }`}
+                                                        >
+                                                          {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                                                          {hidden ? "非表示を解除" : "非表示にする"}
+                                                        </button>
+                                                      );
+                                                    })()}
                                                     {/* ★ shortlist. Sends a SNAPSHOT of the listing,
                                     not just its id: `listings` rows are deleted
                                     with the last order that matched them, and a
