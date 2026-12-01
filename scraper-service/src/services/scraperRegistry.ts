@@ -34,7 +34,7 @@ export const KNOWN_SOURCES = [
 
 export const SOURCE_LABELS: Record<string, string> = {
   athome: "At Home",
-  hatomark: "鳩マーク",
+  hatomark: "ハトマーク",
   kenbiya: "健美家",
   rakuten: "楽天不動産",
   suumo: "SUUMO",

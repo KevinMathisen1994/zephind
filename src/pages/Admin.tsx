@@ -28,7 +28,7 @@ import { AccessSettings } from "../components/AccessSettings";
 
 const SOURCE_LABELS: Record<string, string> = {
   athome: "At Home",
-  hatomark: "鳩マーク",
+  hatomark: "ハトマーク",
   kenbiya: "健美家",
   rakuten: "楽天不動産",
   suumo: "SUUMO",
@@ -445,7 +445,7 @@ export default function AdminPage() {
                 { id: "athome", label: "At Home" },
                 { id: "suumo", label: "SUUMO" },
                 { id: "homes", label: "LIFULL HOME'S" },
-                { id: "hatomark", label: "鳩マーク" },
+                { id: "hatomark", label: "ハトマーク" },
                 { id: "kenbiya", label: "健美家" },
                 { id: "rakuten", label: "楽天不動産" },
                 { id: "nomu", label: "ノムコム" },

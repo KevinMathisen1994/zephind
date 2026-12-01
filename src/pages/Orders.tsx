@@ -211,7 +211,7 @@ const SOURCE_LABELS: Record<string, string> = {
   athome: "At Home",
   suumo: "SUUMO",
   homes: "LIFULL HOME'S",
-  hatomark: "鳩マーク",
+  hatomark: "ハトマーク",
   kenbiya: "健美家",
   rakuten: "楽天不動産",
   nomu: "ノムコム",
@@ -307,8 +307,8 @@ const isAutomaticTrigger = (by: string | undefined) =>
 /**
  * 物件種別, grouped so each row shows what belongs with what. 一棟マンション /
  * アパート / ビル are whole-building purchases, a different product from a unit.
- * オーナーチェンジ is one flag shown on both rows; the matcher checks 賃貸中 text for
- * 区分 and 満室/稼働率 for 一棟.
+ * オーナーチェンジ is shown on the マンション row only; the matcher still checks
+ * 満室/稼働率 for 一棟 on older orders that set it.
  */
 const PROPERTY_TYPE_GROUPS: {
   label: string;
@@ -324,7 +324,6 @@ const PROPERTY_TYPE_GROUPS: {
   {
     label: "一棟・事業用",
     types: ["ビル", "一棟マンション", "アパート"],
-    ownerChangeToggle: true,
   },
 ];
 
@@ -3426,7 +3425,7 @@ export default function OrdersPage() {
                   )}
 
                   {/* One row per group, so it is visible which option belongs to
-                      which: オーナーチェンジ sits on the マンション and 一棟 rows, and
+                      which: オーナーチェンジ sits on the マンション row, and
                       一棟マンション / アパート sit with ビル because they are all
                       whole-building purchases.
 
@@ -3470,7 +3469,6 @@ export default function OrdersPage() {
                             </button>
                           );
                         })}
-                        {/* Same flag in both rows; ticking one ticks both. */}
                         {group.ownerChangeToggle && (
                           <label
                             className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-semibold border cursor-pointer transition-all duration-150 select-none ${
