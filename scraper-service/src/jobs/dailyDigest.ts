@@ -1,6 +1,7 @@
 /**
  * 毎朝の新着物件レポート: after the first scheduled scrape of the day (JST), each user
  * who opted in gets one email with a PDF listing the new matches per order.
+ * With nothing new, the email says so and has no PDF.
  * Runs in the scrape workflow's finalize job, where Chrome is already installed.
  */
 import puppeteer from "puppeteer";
@@ -128,7 +129,7 @@ export async function collectGroups(userId: string, since: number): Promise<Dige
 
 /**
  * Builds and emails one user's report. A test covers the last 24h, says so in the subject, and does not
- * count as the day's report. Returns false only when the email could not be sent (so the caller can retry).
+ * count as the day's report. `sent` is false when the email could not be sent (so the caller can retry).
  */
 export async function sendDigest(s: AlertSettingsRecord, now: number, opts: { test?: boolean } = {}): Promise<{ sent: boolean; total: number; error?: string }> {
   if (!s.emailAddress) return { sent: false, total: 0, error: "通知先メールアドレスが未設定です" };
@@ -136,16 +137,16 @@ export async function sendDigest(s: AlertSettingsRecord, now: number, opts: { te
   const today = jstDay(now);
   const groups = await collectGroups(s.userId, opts.test ? now - DAY_MS : (s.lastDigestAt ?? now - DAY_MS));
   const total = groups.reduce((n, g) => n + g.listings.length, 0);
-  // A test with nothing new still sends, so the person pressing the button sees that it works.
-  if (total === 0 && !opts.test) return { sent: false, total };
+  const message = total ? `本日の新着物件は${total}件です。` : "本日の新着物件はありませんでした。";
+  const detail = total ? "詳細は添付PDFをご覧ください。" : "";
   const summary = groups.map((g) => `・${g.orderName}: ${g.listings.length}件`).join("\n");
   const prefix = opts.test ? "【テスト】" : "";
   const result = await sendEmail({
     to: s.emailAddress,
     subject: `${prefix}【Zephind】新着物件レポート ${today}（${total}件）`,
-    text: `本日の新着物件は${total}件です。${total ? "詳細は添付PDFをご覧ください。" : ""}\n\n${summary}\n${appUrl ? `\n${appUrl.replace(/\/$/, "")}/orders` : ""}`,
-    html: `<p>本日の新着物件は<b>${total}件</b>です。${total ? "詳細は添付PDFをご覧ください。" : ""}</p><ul>${groups
-      .map((g) => `<li>${esc(g.orderName)}: ${g.listings.length}件</li>`).join("")}</ul>`,
+    text: `${message}${detail}\n\n${summary}\n${appUrl ? `\n${appUrl.replace(/\/$/, "")}/orders` : ""}`,
+    html: `<p>${message}${detail}</p>${total ? `<ul>${groups
+      .map((g) => `<li>${esc(g.orderName)}: ${g.listings.length}件</li>`).join("")}</ul>` : ""}`,
     attachments: total
       ? [{ filename: `zephind_新着物件_${today.replace(/\//g, "")}.pdf`, content: await renderPdf(renderDigestHtml(groups, today, appUrl)) }]
       : undefined,
@@ -166,12 +167,11 @@ export async function sendDailyDigests(now = Date.now()): Promise<number> {
     try {
       const r = await sendDigest(s, now);
       // Not marked as sent, so the next scheduled run retries.
-      if (r.total > 0 && !r.sent) {
+      if (!r.sent) {
         logger.warn(`[digest] ${s.emailAddress}: ${r.error}`);
         continue;
       }
-      if (r.sent) sent++;
-      // Also marked on a day with nothing new, so tomorrow's digest starts from here.
+      sent++;
       await db.patch("alertSettings", s._id, { lastDigestAt: now });
     } catch (err) {
       logger.error(`[digest] failed for ${s.userId}: ${(err as Error).message}`);

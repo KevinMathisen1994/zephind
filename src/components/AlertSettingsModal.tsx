@@ -302,7 +302,7 @@ export function AlertSettingsModal({ isOpen, onClose }: AlertSettingsModalProps)
                     毎朝の新着物件レポート (PDF)
                   </span>
                   <p className="text-[11px] text-slate-500">
-                    毎日最初の自動検索（3:30頃）の後、オーダーごとの新着物件をまとめたPDFを通知先メールアドレスに送信します。
+                    毎日最初の自動検索（3:30頃）の後、オーダーごとの新着物件をまとめたPDFを通知先メールアドレスに送信します。新着がない日も、その旨をメールでお知らせします。
                   </p>
                   {dailyDigest && !emailAddress.trim() && (
                     <p className="mt-1 text-[11px] font-bold text-rose-600">通知先メールアドレスを入力してください。</p>
