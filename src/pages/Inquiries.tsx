@@ -11,6 +11,7 @@ import {
   MessageSquare,
   Send,
   Train,
+  Trash2,
 } from "lucide-react";
 import { useApiMutation as useMutation, useApiQuery as useQuery } from "../hooks/useApi";
 import { api } from "../lib/api";
@@ -74,25 +75,20 @@ export default function InquiriesPage() {
   const inquiries = useQuery(api.inquiries.list) as InquiryRow[] | undefined;
   const markRead = useMutation(api.inquiries.markRead);
   const sendReply = useMutation(api.inquiries.reply);
-  const updateStatus = useMutation(api.inquiries.updateStatus);
+  const removeInquiry = useMutation(api.inquiries.remove);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"all" | "unread" | "new" | "replied" | "closed">("all");
   const [replyText, setReplyText] = useState("");
   const [sending, setSending] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<string | null>(null);
 
-  const filtered = useMemo(() => {
-    const list = inquiries ?? [];
-    if (statusFilter === "unread") return list.filter((i) => i.unreadByAgent);
-    if (statusFilter === "all") return list;
-    return list.filter((i) => i.status === statusFilter);
-  }, [inquiries, statusFilter]);
+  const list = inquiries ?? [];
 
   const selected = useMemo(() => {
-    if (!filtered.length) return null;
-    return filtered.find((i) => i._id === selectedId) ?? filtered[0];
-  }, [filtered, selectedId]);
+    if (!list.length) return null;
+    return list.find((i) => i._id === selectedId) ?? list[0];
+  }, [list, selectedId]);
 
   // Mark as read when opened
   useEffect(() => {
@@ -125,7 +121,21 @@ export default function InquiriesPage() {
     }
   };
 
-  const unreadCount = (inquiries ?? []).filter((i) => i.unreadByAgent).length;
+  const handleDelete = async () => {
+    if (!selected || deleting) return;
+    if (!window.confirm(`${selected.customerName || "お客様"} からのメッセージを削除しますか？`)) return;
+    setDeleting(true);
+    try {
+      await removeInquiry({ id: selected._id });
+      setSelectedId(null);
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "削除に失敗しました");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const unreadCount = list.filter((i) => i.unreadByAgent).length;
 
   return (
     <div className="page-shell space-y-5">
@@ -143,31 +153,6 @@ export default function InquiriesPage() {
             新着物件メールから興味を示した顧客のメッセージ確認・返信ができます
           </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { key: "all", label: "すべて" },
-              { key: "unread", label: `未読 (${unreadCount})` },
-              { key: "new", label: "未返信" },
-              { key: "replied", label: "返信済み" },
-              { key: "closed", label: "完了" },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.key}
-              type="button"
-              onClick={() => setStatusFilter(tab.key)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                statusFilter === tab.key
-                  ? "bg-[var(--brand)] text-white"
-                  : "bg-white border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-slate-50"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       {inquiries === undefined ? (
@@ -175,7 +160,7 @@ export default function InquiriesPage() {
           <Loader2 className="h-4 w-4 animate-spin" />
           読み込み中...
         </div>
-      ) : filtered.length === 0 ? (
+      ) : list.length === 0 ? (
         <div className="rounded-2xl border border-[var(--border-subtle)] bg-white p-12 text-center space-y-2">
           <MessageSquare className="h-9 w-9 text-slate-300 mx-auto" />
           <p className="text-sm font-bold text-slate-700">まだ反響メッセージがありません</p>
@@ -187,7 +172,7 @@ export default function InquiriesPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Left Pane: Incoming List */}
           <div className="lg:col-span-4 space-y-2">
-            {filtered.map((item) => {
+            {list.map((item) => {
               const isSelected = selected?._id === item._id;
               const lastMsg = item.messages?.[item.messages.length - 1];
               const l = item.listing;
@@ -284,15 +269,16 @@ export default function InquiriesPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() =>
-                      updateStatus({
-                        id: selected._id,
-                        status: selected.status === "closed" ? "replied" : "closed",
-                      })
-                    }
+                    disabled={deleting}
+                    onClick={handleDelete}
+                    className="text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {selected.status === "closed" ? "対応中に戻す" : "完了にする"}
+                    {deleting ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    削除
                   </Button>
                 </div>
               </div>

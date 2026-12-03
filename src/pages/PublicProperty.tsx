@@ -185,9 +185,7 @@ export default function PublicPropertyPage() {
     ...(listing.layout ? [{ label: "間取り", value: listing.layout }] : []),
     ...(listing.buildYear ? [{ label: "築年", value: `${listing.buildYear}年築` }] : []),
     ...(listing.structure ? [{ label: "構造", value: listing.structure }] : []),
-    ...(listing.totalFloors
-      ? [{ label: "階建 / 所在階", value: listing.floor ? `${listing.floor}階 / ${listing.totalFloors}階建` : `${listing.totalFloors}階建` }]
-      : []),
+    ...(listing.floor ? [{ label: "所在階", value: `${listing.floor}階` }] : []),
     ...(listing.totalUnits ? [{ label: "総戸数", value: `${listing.totalUnits}戸` }] : []),
     ...(listing.buildingCoverageRatio || listing.floorAreaRatio
       ? [{

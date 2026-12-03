@@ -17,7 +17,7 @@ export interface InquiryMessage {
 // Strict allowlist of non-identifying columns returned to customers on /p/:token.
 // NEVER includes title, url, source, emailFrom, emailBody, or exact address.
 const PUBLIC_SAFE_COLS =
-  "_id,price,rent,address,ward,area,landSize,layout,station,walkMinutes,propertyType,buildYear,structure,yield,dealType,floorAreaRatio,buildingCoverageRatio,roadWidth,frontage,zoning,floor,totalFloors,totalUnits,elevator";
+  "_id,price,rent,address,ward,area,landSize,layout,station,walkMinutes,propertyType,buildYear,structure,yield,dealType,floorAreaRatio,buildingCoverageRatio,roadWidth,frontage,zoning,floor,totalUnits,elevators";
 
 /** Creates or reuses an unguessable share token for (customerId, orderId, listingId). */
 export async function getOrCreateShareToken(params: {
@@ -85,9 +85,8 @@ function sanitizeListingForPublic(l: Record<string, any>) {
     frontage: l.frontage ?? null,
     zoning: l.zoning || null,
     floor: l.floor ?? null,
-    totalFloors: l.totalFloors ?? null,
     totalUnits: l.totalUnits ?? null,
-    elevator: l.elevator ?? null,
+    elevator: l.elevators != null ? Number(l.elevators) > 0 : null,
   };
 }
 
@@ -253,6 +252,12 @@ inquiriesRouter.get("/", route(async (req) => {
 inquiriesRouter.post("/:id/read", route(async (req) => {
   await requireOwned(req, "customerInquiries", req.params.id, "反響");
   await db.patch("customerInquiries", req.params.id, { unreadByAgent: false });
+  return { ok: true };
+}));
+
+inquiriesRouter.delete("/:id", route(async (req) => {
+  await requireOwned(req, "customerInquiries", req.params.id, "反響");
+  await db.delete("customerInquiries", req.params.id);
   return { ok: true };
 }));
 

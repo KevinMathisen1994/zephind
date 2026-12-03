@@ -341,5 +341,9 @@ export const api = {
       body: (a) => ({ status: a.status }),
       invalidates: ["inquiries", "inquiries.unreadCount"],
     }),
+    remove: endpoint({
+      method: "DELETE", key: "inquiries.remove", path: (a) => `/api/inquiries/${id(a)}`,
+      invalidates: ["inquiries", "inquiries.unreadCount"],
+    }),
   },
 };
