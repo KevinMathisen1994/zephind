@@ -553,6 +553,13 @@ function describePostedDate(listing: Doc<"listings"> | undefined): {
   };
 }
 
+/** Collapse portal synonyms (e.g. Tokyu's "マンション一棟売") into the standard label. */
+function normalizeFilterPropertyType(type: string | undefined): string | undefined {
+  if (!type) return undefined;
+  if (type === "マンション一棟売") return "一棟マンション";
+  return type;
+}
+
 /**
  * The chip row for one order's results: すべて, each 物件種別 present, then the
  * base filters — each with its real count, and only when that count is non-zero.
@@ -573,7 +580,7 @@ function buildListingFilters(
   // empty chips.
   const typeCounts = new Map<string, number>();
   for (const row of rows) {
-    const type = row.listing?.propertyType;
+    const type = normalizeFilterPropertyType(row.listing?.propertyType);
     if (type) typeCounts.set(type, (typeCounts.get(type) ?? 0) + 1);
   }
 
@@ -610,7 +617,7 @@ function passesListingFilter(
 ): boolean {
   if (!filterKey || filterKey === "all") return true;
   if (filterKey.startsWith("type:")) {
-    return listing?.propertyType === filterKey.slice("type:".length);
+    return normalizeFilterPropertyType(listing?.propertyType) === filterKey.slice("type:".length);
   }
   const filter = BASE_FILTERS.find((f) => f.key === filterKey);
   return filter ? filter.test(match, listing, score) : true;
@@ -1580,6 +1587,7 @@ export default function OrdersPage() {
   >({});
   const [orderStatus, setOrderStatus] = useState<string>("pending");
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("");
+  const [sendCustomerEmail, setSendCustomerEmail] = useState<boolean>(true);
   const [proposalOrder, setProposalOrder] = useState<Doc<"orders"> | null>(
     null,
   );
@@ -2513,6 +2521,7 @@ export default function OrdersPage() {
     setEditingOrderId(null);
     setOrderStatus("pending");
     setSelectedCustomerId("");
+    setSendCustomerEmail(true);
   };
 
   const handleEditClick = (order: Doc<"orders">) => {
@@ -2604,6 +2613,7 @@ export default function OrdersPage() {
     }
     setOrderStatus(order.status || "pending");
     setSelectedCustomerId(order.customerId || "");
+    setSendCustomerEmail(Boolean(order.sendCustomerEmail));
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -2645,6 +2655,7 @@ export default function OrdersPage() {
         name: orderName || undefined,
         status: orderStatus,
         customerId: selectedCustomerId || undefined,
+        sendCustomerEmail: selectedCustomerId ? sendCustomerEmail : false,
         ward: wards.length === 1 ? wards[0] : undefined,
         wards: wards.length > 0 ? wards : undefined,
         dealType,
@@ -3296,6 +3307,34 @@ export default function OrdersPage() {
                         </option>
                       ))}
                     </select>
+                    {selectedCustomerId && (() => {
+                      const picked = (customers || []).find((c) => c._id === selectedCustomerId);
+                      return (
+                        <div className="pt-1.5">
+                          <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={sendCustomerEmail}
+                              onChange={(e) => setSendCustomerEmail(e.target.checked)}
+                              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-700 accent-emerald-700"
+                            />
+                            <span className="text-xs leading-relaxed text-slate-700">
+                              <span className="font-bold text-slate-800 block">
+                                顧客へ毎日の新着物件メールを自動送信する
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                毎朝8:00頃に新着物件をメール本文で配信（物件名・詳細住所・掲載元リンクは非公開）
+                              </span>
+                            </span>
+                          </label>
+                          {sendCustomerEmail && picked && !picked.email && (
+                            <p className="mt-1 pl-6 text-[11px] font-bold text-amber-700">
+                              ※ この顧客にはメールアドレスが未登録のため送信されません（顧客管理から登録してください）
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div className="space-y-2 md:col-span-3">
@@ -6599,7 +6638,7 @@ export default function OrdersPage() {
                                                                     </td>
                                                                     <td>30</td>
                                                                     <td>
-                                                                      9%以上=100%、7%以上=85%、5.5%以上=65%、4%以上=45%、それ未満は利回り÷10。
+                                                                      都心6区：5.5%以上=100%、4.5%以上=80%、3.5%以上=55%、それ未満は利回り÷6.5。その他エリア：7.5%以上=100%、6.0%以上=80%、5.0%以上=55%、それ未満は利回り÷9。
                                                                     </td>
                                                                   </tr>
                                                                   <tr>

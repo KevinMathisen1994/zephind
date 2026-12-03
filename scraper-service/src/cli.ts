@@ -391,10 +391,16 @@ async function main(): Promise<number> {
     return r.sent ? 0 : 1;
   }
 
-  // --daily-digest: scheduled 08:00 JST workflow (daily-digest.yml); emails opted-in users and exits.
+  // --daily-digest: scheduled 08:00 JST workflow (daily-digest.yml); emails opted-in users and customers and exits.
   if (process.argv.slice(2).includes("--daily-digest")) {
     const { sendDailyDigests } = await import("./jobs/dailyDigest");
     logger.info(`新着物件レポート: ${await sendDailyDigests()} email(s) sent`);
+    try {
+      const { sendCustomerDailyDigests } = await import("./jobs/customerDigest");
+      logger.info(`顧客向け新着物件メール: ${await sendCustomerDailyDigests()} email(s) sent`);
+    } catch (err) {
+      logger.warn(`顧客向け新着物件メール failed: ${(err as Error).message}`);
+    }
     return 0;
   }
 

@@ -137,6 +137,8 @@ export interface Order extends Row {
   layoutTypes?: string[];
   sources?: string[];
   customerId?: string;
+  sendCustomerEmail?: boolean;
+  lastCustomerDigestAt?: number;
   isScraping?: boolean;
   scrapingStatus?: string;
   activeSource?: string;

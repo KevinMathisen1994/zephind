@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import {
   resolveListingCoordinates,
+  hasExactCoordinates,
+  geocodeJapaneseAddress,
   assessPropertyHazard,
   TOKYO_MAJOR_STATIONS,
   type GeoPoint,
@@ -184,6 +186,21 @@ export function PropertyHazardModal({
   );
   const [tileTheme, setTileTheme] = useState<"light" | "dark">("light");
   const [showSidebar, setShowSidebar] = useState(true);
+  const [geocodedCoords, setGeocodedCoords] = useState<GeoPoint | null>(null);
+  const [mapReadyVersion, setMapReadyVersion] = useState(0);
+
+  // Geocode exact address via GSI when listing lacks stored lat/lng
+  useEffect(() => {
+    setGeocodedCoords(null);
+    if (!isOpen || !listing || hasExactCoordinates(listing) || !listing.address) return;
+    let cancelled = false;
+    geocodeJapaneseAddress(listing.address, listing.ward).then((pt) => {
+      if (!cancelled && pt) setGeocodedCoords(pt);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, listing?._id, listing?.address, listing?.ward, listing?.latitude, listing?.longitude]);
 
   // Toggle disaster layer on/off
   const toggleLayer = (layerId: DisasterType) => {
@@ -226,9 +243,11 @@ export function PropertyHazardModal({
   }, [isOpen, onClose]);
 
   // Coordinates and Hazard Assessment
-  const coords: GeoPoint = listing
-    ? resolveListingCoordinates(listing)
-    : { lat: 35.6812, lng: 139.7671 };
+  const coords: GeoPoint = geocodedCoords
+    ? geocodedCoords
+    : listing
+      ? resolveListingCoordinates(listing)
+      : { lat: 35.6812, lng: 139.7671 };
 
   const assessment = listing
     ? assessPropertyHazard(coords, listing.ward, listing.address)
@@ -332,6 +351,7 @@ export function PropertyHazardModal({
       propertyMarker.addTo(map);
 
       map.invalidateSize();
+      setMapReadyVersion((v) => v + 1);
     }, 80);
 
     return () => {
@@ -378,7 +398,7 @@ export function PropertyHazardModal({
         }
       }
     });
-  }, [activeLayers]);
+  }, [activeLayers, mapReadyVersion]);
 
   // 3. Tile Theme (Dark / Light)
   useEffect(() => {
@@ -392,7 +412,7 @@ export function PropertyHazardModal({
         tilePane.style.filter = "none";
       }
     }
-  }, [tileTheme]);
+  }, [tileTheme, mapReadyVersion]);
 
   if (!isOpen || !listing) return null;
 

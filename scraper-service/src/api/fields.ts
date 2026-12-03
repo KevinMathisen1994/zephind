@@ -23,7 +23,7 @@ export const ORDER_FIELDS = [
   "landSizeMin", "landSizeMax", "buildingSizeMin", "buildingSizeMax",
   "maxBuildAge", "minBuildYear", "minYield", "maxYield", "minRoadWidth",
   "minTotalUnits", "maxFloor", "excludeFirstFloor", "excludeNoPrice", "minElevators",
-  "structureTypes", "layoutTypes", "customerId",
+  "structureTypes", "layoutTypes", "customerId", "sendCustomerEmail",
   "isScraping", "scrapingStatus", "activeSource", "scrapeRunId",
   "lastScrapeAt", "lastScrapeBy", "autoScrape",
 ] as const;

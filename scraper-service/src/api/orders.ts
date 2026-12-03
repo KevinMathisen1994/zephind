@@ -61,7 +61,7 @@ ordersRouter.delete("/:id", route(async (req) => {
 }));
 
 const NON_CRITERIA_FIELDS = new Set([
-  "name", "status", "customerId", "isScraping", "scrapingStatus", "activeSource", "scrapeRunId", "lastScrapeAt", "lastScrapeBy",
+  "name", "status", "customerId", "sendCustomerEmail", "isScraping", "scrapingStatus", "activeSource", "scrapeRunId", "lastScrapeAt", "lastScrapeBy",
 ]);
 
 const PAGE = 1000; // PostgREST max-rows

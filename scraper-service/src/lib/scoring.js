@@ -514,13 +514,15 @@ export function computeMatchScore(listing = {}, criteria = {}, ctx = {}) {
     else if (r > 1.3) disqualify(`相場比+30%超の割高（${listing.price}万円 / 区平均${marketAvgPrice}万円）`, 72);
   }
 
-  // 表面利回り — the direct annual income return. Absent for owner-occupier
-  // product (plain マンション/一戸建て listings rarely publish one), which is
-  // fine: it simply drops out of the weighted average below rather than
-  // scoring as zero.
+  // 表面利回り — the direct annual income return, benchmarked by area tier
+  // (Central 6 wards trade at much tighter cap rates than outer wards/suburbs).
+  // Absent for owner-occupier product, which simply drops out of the weighted average.
   if (listing.yield != null) {
     const y = listing.yield;
-    const s = y >= 9 ? 1 : y >= 7 ? 0.85 : y >= 5.5 ? 0.65 : y >= 4 ? 0.45 : clamp01(y / 10);
+    const isCentral6 = Boolean(listingWard && PREMIUM_WARDS.includes(listingWard));
+    const s = isCentral6
+      ? (y >= 5.5 ? 1 : y >= 4.5 ? 0.8 : y >= 3.5 ? 0.55 : clamp01(y / 6.5))
+      : (y >= 7.5 ? 1 : y >= 6.0 ? 0.8 : y >= 5.0 ? 0.55 : clamp01(y / 9));
     market.push({ key: "yieldQuality", weight: 30, score: s });
   }
 

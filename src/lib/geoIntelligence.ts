@@ -251,6 +251,87 @@ function hashString(str: string): number {
   return hash;
 }
 
+export function hasExactCoordinates(listing: {
+  latitude?: number;
+  longitude?: number;
+}): boolean {
+  return (
+    typeof listing.latitude === "number" &&
+    !isNaN(listing.latitude) &&
+    listing.latitude > 30 &&
+    listing.latitude < 45 &&
+    typeof listing.longitude === "number" &&
+    !isNaN(listing.longitude) &&
+    listing.longitude > 130 &&
+    listing.longitude < 150
+  );
+}
+
+const geocodeCache = new Map<string, GeoPoint | null>();
+
+async function queryGsiAddress(q: string): Promise<GeoPoint | null> {
+  try {
+    const res = await fetch(
+      `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encodeURIComponent(q)}`,
+    );
+    if (!res.ok) return null;
+    const items = (await res.json()) as Array<{
+      geometry?: { coordinates?: [number, number] };
+    }>;
+    const coords = items?.[0]?.geometry?.coordinates;
+    if (!coords || coords.length < 2) return null;
+    const [lng, lat] = coords;
+    if (
+      typeof lat === "number" &&
+      typeof lng === "number" &&
+      lat > 24 &&
+      lat < 46 &&
+      lng > 122 &&
+      lng < 154
+    ) {
+      return { lat, lng };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Geocodes a Japanese address via the official GSI (国土地理院) AddressSearch API.
+ * Cached in-memory; tries the full address first, then falls back to chome-level if needed.
+ */
+export async function geocodeJapaneseAddress(
+  address?: string,
+  ward?: string,
+): Promise<GeoPoint | null> {
+  const raw = (address || "").trim();
+  if (!raw) return null;
+
+  const hasPref = /^(東京都|北海道|京都府|大阪府|.{2,3}県)/.test(raw);
+  const full = hasPref
+    ? raw
+    : ward && !raw.includes(ward)
+      ? `東京都${ward}${raw}`
+      : `東京都${raw}`;
+
+  if (geocodeCache.has(full)) {
+    return geocodeCache.get(full) ?? null;
+  }
+
+  let point = await queryGsiAddress(full);
+  if (!point) {
+    // Strip trailing lot numbers (e.g. "4丁目12-3" -> "4丁目") as a fallback
+    const chome = full.replace(/([0-9０-９一二三四五六七八九十]+丁目).*$/, "$1");
+    if (chome !== full) {
+      point = await queryGsiAddress(chome);
+    }
+  }
+
+  geocodeCache.set(full, point);
+  return point;
+}
+
 /**
  * Deterministically resolves a coordinate for any listing.
  * If the listing lacks lat/lng, matches its station or ward and adds a consistent micro-offset
@@ -268,17 +349,8 @@ export function resolveListingCoordinates(listing: {
   title?: string;
 }): GeoPoint {
   // 1. Direct valid coordinates
-  if (
-    typeof listing.latitude === "number" &&
-    !isNaN(listing.latitude) &&
-    listing.latitude > 30 &&
-    listing.latitude < 45 &&
-    typeof listing.longitude === "number" &&
-    !isNaN(listing.longitude) &&
-    listing.longitude > 130 &&
-    listing.longitude < 150
-  ) {
-    return { lat: listing.latitude, lng: listing.longitude };
+  if (hasExactCoordinates(listing)) {
+    return { lat: listing.latitude!, lng: listing.longitude! };
   }
 
   const seed = (listing._id || listing.id || "") + (listing.address || listing.title || "z");
