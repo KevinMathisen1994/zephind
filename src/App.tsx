@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { SignedIn, SignedOut, SignIn, useAuth, useClerk } from "@clerk/clerk-react";
 import { useApiQuery } from "./hooks/useApi";
 import { api } from "./lib/api";
@@ -12,6 +12,8 @@ import SavedListingsPage from "./pages/SavedListings";
 import MapIntelligencePage from "./pages/MapIntelligence";
 import BlankPdfPage from "./pages/BlankPdf";
 import MailPage from "./pages/Mail";
+import InquiriesPage from "./pages/Inquiries";
+import PublicPropertyPage from "./pages/PublicProperty";
 import { isClerkEnabled } from "./Providers";
 import { AuthErrorBoundary } from "./components/AuthErrorBoundary";
 import SplashScreen from "./components/SplashScreen";
@@ -28,6 +30,7 @@ function AppRoutes() {
         <Route path="/orders/:orderId" element={<OrdersPage />} />
         <Route path="/map" element={<MapIntelligencePage />} />
         <Route path="/customers" element={<CustomersPage />} />
+        <Route path="/inquiries" element={<InquiriesPage />} />
         <Route path="/deals" element={<DealsPage />} />
         <Route path="/saved" element={<SavedListingsPage />} />
         <Route path="/mail" element={<MailPage />} />
@@ -92,6 +95,15 @@ function AccessGate() {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  // Customer-facing anonymized property links (/p/:token) are public and require no login.
+  if (pathname.startsWith("/p/")) {
+    return (
+      <Routes>
+        <Route path="/p/:token" element={<PublicPropertyPage />} />
+      </Routes>
+    );
+  }
   return (
     <>
       {isClerkEnabled ? <LoginSplash /> : <SplashScreen />}

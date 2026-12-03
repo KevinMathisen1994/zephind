@@ -2613,7 +2613,7 @@ export default function OrdersPage() {
     }
     setOrderStatus(order.status || "pending");
     setSelectedCustomerId(order.customerId || "");
-    setSendCustomerEmail(Boolean(order.sendCustomerEmail));
+    setSendCustomerEmail(order.sendCustomerEmail !== false);
     setShowForm(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -3294,7 +3294,11 @@ export default function OrdersPage() {
                     </div>
                     <select
                       value={selectedCustomerId}
-                      onChange={(e) => setSelectedCustomerId(e.target.value)}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (!selectedCustomerId && next) setSendCustomerEmail(true);
+                        setSelectedCustomerId(next);
+                      }}
                       className="w-full h-11 px-3.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-700/20 focus:border-emerald-700"
                     >
                       <option value="">

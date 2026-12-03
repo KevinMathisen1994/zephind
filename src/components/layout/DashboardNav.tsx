@@ -11,6 +11,7 @@ import {
   Inbox,
   LogOut,
   Map,
+  MessageSquare,
   Plus,
   Search,
   Sparkles,
@@ -40,6 +41,7 @@ const navSections: { label: string; items: NavItem[] }[] = [
     label: "営業",
     items: [
       { to: "/customers", label: "顧客管理", desc: "買主プロファイル", icon: Users },
+      { to: "/inquiries", label: "顧客からの反響", desc: "興味あり・メッセージ返信", icon: MessageSquare },
       { to: "/deals", label: "案件・提案管理", desc: "提案履歴と成約進捗", icon: BriefcaseBusiness },
       { to: "/blank-pdf", label: "図面の帯替え", desc: "PDFから元付業者情報を消去", icon: FileStack },
     ],
@@ -111,6 +113,7 @@ export default function DashboardNav({ onNavClick }: { onNavClick?: () => void }
   const navigate = useNavigate();
   const summary = useQuery(api.matching.summary) ?? [];
   const total = summary.reduce((n, s) => n + s.total, 0);
+  const unreadInquiries = (useQuery(api.inquiries.unreadCount) as { count?: number } | undefined)?.count ?? 0;
 
   return (
     <aside className="sidebar-surface z-20 flex h-full w-[260px] shrink-0 select-none flex-col overflow-y-auto">
@@ -183,6 +186,11 @@ export default function DashboardNav({ onNavClick }: { onNavClick?: () => void }
                       {item.to === "/orders" && total > 0 && (
                         <span className="min-w-6 rounded-full bg-white/[0.1] px-1.5 py-0.5 text-center text-[11px] font-bold leading-none text-[#dce2dc]">
                           {total}
+                        </span>
+                      )}
+                      {item.to === "/inquiries" && unreadInquiries > 0 && (
+                        <span className="min-w-5 rounded-full bg-emerald-500 px-1.5 py-0.5 text-center text-[11px] font-bold leading-none text-white">
+                          {unreadInquiries}
                         </span>
                       )}
                     </>

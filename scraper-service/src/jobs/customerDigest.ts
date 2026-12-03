@@ -12,9 +12,11 @@
 import { db } from "../db";
 import { logger } from "../logger";
 import { formatPriceText, sendEmail } from "../services/alertNotifier";
-import { jstDay } from "./dailyDigest";
+import { getOrCreateShareToken } from "../api/inquiries";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const JST_MS = 9 * 60 * 60 * 1000;
+const jstDay = (ms: number) => new Date(ms + JST_MS).toISOString().slice(0, 10).replace(/-/g, "/");
 const MAX_MATCHES_PER_ORDER = 500;
 // Deliberately omit `title`, `url`, and `source` so they can never leak into customer emails.
 const SAFE_LISTING_COLS =
@@ -36,6 +38,8 @@ export interface CustomerSafeListing {
   structure?: string | null;
   yield?: number | null;
   dealType?: string | null;
+  /** Anonymized Zephinder property page URL (/p/:token) — never a portal URL. */
+  shareUrl?: string;
 }
 
 export interface CustomerDigestGroup {
@@ -179,6 +183,7 @@ export function renderCustomerDigestEmail(params: {
       if (accessLabel !== "—") textLines.push(`交通: ${accessLabel}`);
       if (sizeLabel !== "—") textLines.push(`面積・間取り: ${sizeLabel}`);
       if (buildingLabel !== "—") textLines.push(`築年・構造: ${buildingLabel}`);
+      if (l.shareUrl) textLines.push(`詳細・お問い合わせ: ${l.shareUrl}`);
       textLines.push("");
 
       htmlCards.push(`
@@ -193,6 +198,7 @@ export function renderCustomerDigestEmail(params: {
             ${sizeLabel !== "—" ? `<tr><td style="padding:3px 0;color:#64748b;">面積・間取り</td><td style="padding:3px 0;">${esc(sizeLabel)}</td></tr>` : ""}
             ${buildingLabel !== "—" ? `<tr><td style="padding:3px 0;color:#64748b;">築年・構造</td><td style="padding:3px 0;">${esc(buildingLabel)}</td></tr>` : ""}
           </table>
+          ${l.shareUrl ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid #f1f5f9;text-align:right;"><a href="${esc(l.shareUrl)}" style="display:inline-block;padding:8px 16px;border-radius:8px;background:#2f6f43;color:#ffffff;font-size:12.5px;font-weight:700;text-decoration:none;">詳細を見る・興味ありを伝える →</a></div>` : ""}
         </div>
       `);
     }
@@ -205,8 +211,8 @@ export function renderCustomerDigestEmail(params: {
 
   textLines.push(
     "────────────────────────",
-    "気になる物件がございましたら、物件番号（例：物件1）を添えて本メールにご返信ください。",
-    "詳細な販売図面・所在地・内見のご手配をすぐにお送りいたします。",
+    "気になる物件がございましたら、各物件のリンクより詳細確認・お問い合わせいただけます。",
+    "ご興味をお知らせいただければ、担当者より詳細な資料・図面をご案内いたします。",
     "",
     "引き続きよろしくお願いいたします。",
   );
@@ -223,8 +229,8 @@ export function renderCustomerDigestEmail(params: {
       </p>
       ${htmlSections.join("")}
       <div style="margin-top:20px;padding:14px 16px;background:#f1f5f9;border-radius:10px;font-size:13px;line-height:1.7;color:#334155;">
-        気になる物件がございましたら、<strong>物件番号（例：物件1）</strong>を添えて本メールにご返信ください。<br/>
-        詳細な販売図面・所在地・内見のご手配をすぐにお送りいたします。
+        気になる物件がございましたら、各物件の<strong>「詳細を見る・興味ありを伝える」</strong>ボタンよりお気軽にお知らせください。<br/>
+        担当者より詳細な販売図面・所在地をご案内いたします。
       </div>
     </div>
   </div>
@@ -307,6 +313,7 @@ export async function sendCustomerDailyDigests(now = Date.now()): Promise<number
         const rawListings = await db.selectIn("listings", SAFE_LISTING_COLS, "_id", listingIds);
         const byId = new Map(rawListings.map((l: any) => [l._id as string, l]));
 
+        const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
         const deduped: CustomerSafeListing[] = [];
         const seen = new Set<string>();
         for (const m of visibleMatches) {
@@ -315,6 +322,16 @@ export async function sendCustomerDailyDigests(now = Date.now()): Promise<number
           const dupKey = l.address && l.price && l.area != null ? `${l.address}|${l.price}|${l.area}` : l._id;
           if (seen.has(dupKey)) continue;
           seen.add(dupKey);
+          let shareUrl: string | undefined;
+          if (appUrl) {
+            const token = await getOrCreateShareToken({
+              userId: order.userId,
+              customerId: order.customerId,
+              orderId: order._id,
+              listingId: l._id,
+            });
+            shareUrl = `${appUrl}/p/${encodeURIComponent(token)}`;
+          }
           deduped.push({
             id: l._id,
             price: l.price,
@@ -331,6 +348,7 @@ export async function sendCustomerDailyDigests(now = Date.now()): Promise<number
             structure: l.structure,
             yield: l.yield,
             dealType: l.dealType,
+            shareUrl,
           });
         }
 

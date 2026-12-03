@@ -21,6 +21,7 @@ import { scrapeTriggerRouter } from "./api/scrapeTrigger";
 import { scraperHealthRouter } from "./api/scraperHealth";
 import { alertSettingsRouter } from "./api/alertSettings";
 import { blankPdfRouter } from "./api/blankPdf";
+import { inquiriesRouter, publicPropertyRouter } from "./api/inquiries";
 
 /**
  * The application API without the scrapers (no Puppeteer), shared by the Node
@@ -76,6 +77,8 @@ export function createApiApp() {
   app.use("/api/scraper-health", scraperHealthRouter);
   app.use("/api/alerts", alertSettingsRouter);
   app.use("/api/blank-pdf", blankPdfRouter);
+  app.use("/api/inquiries", inquiriesRouter);
+  app.use("/api/public", publicPropertyRouter);
   app.use("/api/scrape-trigger", scrapeTriggerRouter);
   // Machine-to-machine, guarded by SCRAPER_INGEST_SECRET rather than Clerk — the
   // scheduled runner has no browser session.

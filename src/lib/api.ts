@@ -323,4 +323,23 @@ export const api = {
       invalidates: ["proposals"],
     }),
   },
+
+  inquiries: {
+    list: endpoint({ method: "GET", key: "inquiries", path: () => "/api/inquiries", refetchInterval: 30_000 }),
+    unreadCount: endpoint({ method: "GET", key: "inquiries.unreadCount", path: () => "/api/inquiries/unread-count", refetchInterval: 30_000 }),
+    markRead: endpoint({
+      method: "POST", key: "inquiries.markRead", path: (a) => `/api/inquiries/${id(a)}/read`,
+      invalidates: ["inquiries", "inquiries.unreadCount"],
+    }),
+    reply: endpoint({
+      method: "POST", key: "inquiries.reply", path: (a) => `/api/inquiries/${id(a)}/reply`,
+      body: (a) => ({ message: a.message }),
+      invalidates: ["inquiries", "inquiries.unreadCount"],
+    }),
+    updateStatus: endpoint({
+      method: "PATCH", key: "inquiries.updateStatus", path: (a) => `/api/inquiries/${id(a)}/status`,
+      body: (a) => ({ status: a.status }),
+      invalidates: ["inquiries", "inquiries.unreadCount"],
+    }),
+  },
 };
