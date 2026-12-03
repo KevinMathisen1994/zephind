@@ -391,6 +391,13 @@ async function main(): Promise<number> {
     return r.sent ? 0 : 1;
   }
 
+  // --daily-digest: scheduled 08:00 JST workflow (daily-digest.yml); emails opted-in users and exits.
+  if (process.argv.slice(2).includes("--daily-digest")) {
+    const { sendDailyDigests } = await import("./jobs/dailyDigest");
+    logger.info(`新着物件レポート: ${await sendDailyDigests()} email(s) sent`);
+    return 0;
+  }
+
   // --backfill-dates: fill in 掲載日 for stored listings and exit, without
   // scraping. Useful to catch up the whole table in one go after adding date
   // support, instead of waiting for nightly runs to trickle through it.
@@ -416,15 +423,6 @@ async function main(): Promise<number> {
     }
     logger.info(`掲載日 backfill only: ${filled} listing(s) updated`);
     if (finalize) await autoEvaluate();
-    // Scheduled sweeps only, after scoring so the PDF shows AI scores; sendDailyDigests skips users already sent today.
-    if (finalize && process.env.SCRAPE_EVENT === "schedule") {
-      try {
-        const { sendDailyDigests } = await import("./jobs/dailyDigest");
-        logger.info(`新着物件レポート: ${await sendDailyDigests()} email(s) sent`);
-      } catch (err) {
-        logger.warn(`新着物件レポート failed: ${(err as Error).message}`);
-      }
-    }
     return 0;
   }
 

@@ -1,8 +1,7 @@
 /**
- * 毎朝の新着物件レポート: after the first scheduled scrape of the day (JST), each user
- * who opted in gets one email with a PDF listing the new matches per order.
+ * 毎朝の新着物件レポート: sent daily at 08:00 JST by .github/workflows/daily-digest.yml.
+ * Each user who opted in gets one email with a PDF listing the new matches per order.
  * With nothing new, the email says so and has no PDF.
- * Runs in the scrape workflow's finalize job, where Chrome is already installed.
  */
 import puppeteer from "puppeteer";
 import { db } from "../db";

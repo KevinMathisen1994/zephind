@@ -1,0 +1,43 @@
+name: Daily digest
+
+# 毎朝の新着物件レポート (PDF): sends each opted-in user's daily report at 08:00 JST.
+# Runs in its own workflow so scrape timing or failures never delay the morning email.
+on:
+  schedule:
+    # 08:00 JST (UTC+9 = 23:00 UTC the previous day).
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: scraper-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: scraper-service/package-lock.json
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/puppeteer
+          key: puppeteer-${{ runner.os }}-${{ hashFiles('scraper-service/package-lock.json') }}
+          restore-keys: |
+            puppeteer-${{ runner.os }}-
+      - run: npm ci
+      - name: Send daily digest emails
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ALERT_FROM_EMAIL: ${{ secrets.ALERT_FROM_EMAIL }}
+          APP_URL: ${{ secrets.APP_URL }}
+        run: npm run scrape:cron -- --daily-digest

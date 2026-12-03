@@ -135,7 +135,7 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
-          # Daily 新着物件レポート email (schedule runs only).
+          # Instant hot-match alert emails during autoEvaluate (daily digest runs in daily-digest.yml at 08:00 JST).
           SCRAPE_EVENT: ${{ github.event_name }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           ALERT_FROM_EMAIL: ${{ secrets.ALERT_FROM_EMAIL }}
