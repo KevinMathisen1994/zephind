@@ -52,10 +52,11 @@ const esc = (v: unknown) =>
   String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /**
- * Masks an address so the customer gets the neighborhood without being able to pinpoint
- * the exact building or lot number.
- * e.g. "東京都千代田区麹町4丁目12-3 〇〇ビル" -> "千代田区 麹町エリア"
- *      "東京都世田谷区成城6-14-2" -> "世田谷区 成城エリア"
+ * Masks an address down to ward + town + chome (○丁目) so the customer knows the
+ * neighborhood without seeing the exact lot number or building name.
+ * e.g. "東京都千代田区麹町4丁目12-3 〇〇ビル" -> "千代田区 麹町4丁目"
+ *      "東京都世田谷区成城6-14-2" -> "世田谷区 成城6丁目"
+ *      "東京都港区南麻布" -> "港区 南麻布エリア"
  *      "港区" -> "港区"
  */
 export function maskAddressForCustomer(address?: string | null, ward?: string | null): string {
@@ -73,7 +74,6 @@ export function maskAddressForCustomer(address?: string | null, ward?: string | 
   const wardMatch = withoutPref.match(/^([^市区町村]+[市区町村])/);
   const resolvedWard = cleanWard || (wardMatch ? wardMatch[1] : "");
 
-  // Extract town name after ward/city, stopping before any digit, chome, hyphen, or space
   let rest = withoutPref;
   if (resolvedWard && rest.startsWith(resolvedWard)) {
     rest = rest.slice(resolvedWard.length).trim();
@@ -81,10 +81,26 @@ export function maskAddressForCustomer(address?: string | null, ward?: string | 
     rest = rest.slice(wardMatch[1].length).trim();
   }
 
-  // Strip anything from first number/kanji-chome/space onward
-  const town = rest
-    .replace(/[0-9０-９一二三四五六七八九十]+丁目.*$/, "")
-    .replace(/[0-9０-９].*$/, "")
+  // Normalize full-width digits to half-width for consistent display
+  const norm = rest.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
+
+  // Case 1: explicit "町名 + N丁目" (keep up to 丁目, strip lot/building after)
+  const chomeMatch = norm.match(/^([^\d\s\-－ー]+?)([0-9一二三四五六七八九十]+丁目)/);
+  if (chomeMatch) {
+    const townChome = `${chomeMatch[1].trim()}${chomeMatch[2]}`;
+    if (resolvedWard && townChome.length <= 16) return `${resolvedWard} ${townChome}`;
+  }
+
+  // Case 2: "町名 + N-M-K" (hyphenated banchi -> keep first number as N丁目)
+  const hyphenMatch = norm.match(/^([^\d\s\-－ー]+?)([0-9]{1,2})[\-－ー][0-9]/);
+  if (hyphenMatch) {
+    const townChome = `${hyphenMatch[1].trim()}${hyphenMatch[2]}丁目`;
+    if (resolvedWard && townChome.length <= 16) return `${resolvedWard} ${townChome}`;
+  }
+
+  // Case 3: town name only (no chome/number)
+  const town = norm
+    .replace(/[0-9].*$/, "")
     .replace(/\s.*$/, "")
     .replace(/[番地号\-－ー].*$/, "")
     .trim();

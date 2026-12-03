@@ -7,11 +7,56 @@ import { maskAddressForCustomer } from "../jobs/customerDigest";
 import { formatPriceText, sendEmail } from "../services/alertNotifier";
 import { logger } from "../logger";
 
+export interface InquiryAttachment {
+  id: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+}
+
 export interface InquiryMessage {
   id: string;
   sender: "customer" | "agent";
   body: string;
   createdAt: number;
+  attachments?: InquiryAttachment[];
+}
+
+const MAX_ATTACHMENTS = 3;
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024; // 5MB per file
+const ALLOWED_MIME = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function parseAttachments(raw: unknown): { stored: InquiryAttachment[]; emailBuffers: { filename: string; content: Buffer }[] } {
+  if (!Array.isArray(raw) || raw.length === 0) return { stored: [], emailBuffers: [] };
+  if (raw.length > MAX_ATTACHMENTS) {
+    throw new HttpError(400, `添付ファイルは1回につき最大${MAX_ATTACHMENTS}件までです`);
+  }
+  const stored: InquiryAttachment[] = [];
+  const emailBuffers: { filename: string; content: Buffer }[] = [];
+  for (const item of raw) {
+    const filename = String(item?.filename || "attachment").replace(/[/\\]/g, "_").slice(0, 120);
+    const dataUrl = String(item?.dataUrl || "");
+    const m = dataUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) throw new HttpError(400, `添付ファイル（${filename}）の形式が不正です`);
+    const mimeType = m[1].toLowerCase();
+    if (!ALLOWED_MIME.has(mimeType)) {
+      throw new HttpError(400, `PDFまたは画像ファイル（JPG/PNG/WebP/GIF）のみ添付できます`);
+    }
+    const buf = Buffer.from(m[2], "base64");
+    if (buf.length > MAX_ATTACHMENT_BYTES) {
+      throw new HttpError(400, `ファイル「${filename}」は5MB以下にしてください`);
+    }
+    stored.push({
+      id: crypto.randomUUID(),
+      filename,
+      mimeType,
+      size: buf.length,
+      dataUrl,
+    });
+    emailBuffers.push({ filename, content: buf });
+  }
+  return { stored, emailBuffers };
 }
 
 // Strict allowlist of non-identifying columns returned to customers on /p/:token.
@@ -273,8 +318,12 @@ inquiriesRouter.patch("/:id/status", route(async (req) => {
 
 inquiriesRouter.post("/:id/reply", route(async (req) => {
   const { doc } = await requireOwned(req, "customerInquiries", req.params.id, "反響");
-  const body = typeof req.body?.message === "string" ? req.body.message.trim() : "";
-  if (!body) throw new HttpError(400, "返信メッセージを入力してください");
+  const rawBody = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+  const { stored: attachments, emailBuffers } = parseAttachments(req.body?.attachments);
+  if (!rawBody && attachments.length === 0) {
+    throw new HttpError(400, "返信メッセージまたは添付ファイルを入力してください");
+  }
+  const body = rawBody || "資料を添付いたしました。ご確認ください。";
 
   const now = Date.now();
   const replyMsg: InquiryMessage = {
@@ -282,6 +331,7 @@ inquiriesRouter.post("/:id/reply", route(async (req) => {
     sender: "agent",
     body,
     createdAt: now,
+    ...(attachments.length > 0 ? { attachments } : {}),
   };
 
   const messages = [...(Array.isArray(doc.messages) ? doc.messages : []), replyMsg];
@@ -332,7 +382,13 @@ inquiriesRouter.post("/:id/reply", route(async (req) => {
       </div>
     </body></html>`;
 
-    const res = await sendEmail({ to, subject, text, html });
+    const res = await sendEmail({
+      to,
+      subject,
+      text,
+      html,
+      attachments: emailBuffers.length > 0 ? emailBuffers : undefined,
+    });
     emailSent = res.success;
     emailError = res.error;
     if (!res.success) logger.warn(`[inquiries] reply email failed for ${to}: ${res.error}`);

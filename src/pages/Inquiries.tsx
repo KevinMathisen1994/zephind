@@ -1,28 +1,54 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Building2,
   CheckCircle2,
   ExternalLink,
+  FileText,
   Heart,
   Loader2,
   Mail,
   MapPin,
   MessageSquare,
+  Paperclip,
   Send,
   Train,
   Trash2,
+  X,
 } from "lucide-react";
 import { useApiMutation as useMutation, useApiQuery as useQuery } from "../hooks/useApi";
 import { api } from "../lib/api";
 import { formatMan } from "../lib/utils";
 import { Button } from "../components/ui/button";
 
+interface InquiryAttachment {
+  id?: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+}
+
 interface InquiryMessage {
   id: string;
   sender: "customer" | "agent";
   body: string;
   createdAt: number;
+  attachments?: InquiryAttachment[];
+}
+
+function openAttachmentDataUrl(att: InquiryAttachment) {
+  try {
+    const [header, b64] = att.dataUrl.split(",");
+    const mime = header.match(/data:([^;]+)/)?.[1] || att.mimeType;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    window.open(url, "_blank", "noopener,noreferrer");
+  } catch {
+    window.open(att.dataUrl, "_blank", "noopener,noreferrer");
+  }
 }
 
 interface InquiryRow {
@@ -79,6 +105,8 @@ export default function InquiriesPage() {
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<InquiryAttachment[]>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [sendFeedback, setSendFeedback] = useState<string | null>(null);
@@ -97,17 +125,48 @@ export default function InquiriesPage() {
     }
   }, [selected?._id, selected?.unreadByAgent]);
 
+  const handleFilesSelected = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const allowed = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"]);
+    const next: InquiryAttachment[] = [...pendingFiles];
+    for (const f of Array.from(files)) {
+      if (next.length >= 3) {
+        alert("添付ファイルは最大3件までです。");
+        break;
+      }
+      if (!allowed.has(f.type)) {
+        alert(`「${f.name}」はPDFまたは画像ファイル（JPG/PNG/WebP/GIF）のみ添付できます。`);
+        continue;
+      }
+      if (f.size > 5 * 1024 * 1024) {
+        alert(`「${f.name}」は5MB以下にしてください。`);
+        continue;
+      }
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("読み込みエラー"));
+        reader.readAsDataURL(f);
+      });
+      next.push({ filename: f.name, mimeType: f.type, size: f.size, dataUrl });
+    }
+    setPendingFiles(next);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
   const handleReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selected || !replyText.trim() || sending) return;
+    if (!selected || (!replyText.trim() && pendingFiles.length === 0) || sending) return;
     setSending(true);
     setSendFeedback(null);
     try {
       const res = (await sendReply({
         id: selected._id,
         message: replyText.trim(),
+        attachments: pendingFiles.length > 0 ? pendingFiles : undefined,
       })) as { emailSent?: boolean; emailError?: string };
       setReplyText("");
+      setPendingFiles([]);
       setSendFeedback(
         res?.emailSent
           ? "返信を保存し、顧客へメール送信しました"
@@ -381,7 +440,45 @@ export default function InquiriesPage() {
                             : "bg-slate-100 text-slate-900 rounded-bl-sm"
                         }`}
                       >
-                        {m.body}
+                        <div>{m.body}</div>
+                        {m.attachments && m.attachments.length > 0 && (
+                          <div className="mt-2.5 space-y-2">
+                            {m.attachments.map((att, idx) =>
+                              att.mimeType.startsWith("image/") ? (
+                                <button
+                                  key={att.id || idx}
+                                  type="button"
+                                  onClick={() => openAttachmentDataUrl(att)}
+                                  className="block overflow-hidden rounded-lg border border-white/25 cursor-pointer"
+                                  title={att.filename}
+                                >
+                                  <img
+                                    src={att.dataUrl}
+                                    alt={att.filename}
+                                    className="max-h-48 max-w-full object-contain bg-black/5"
+                                  />
+                                </button>
+                              ) : (
+                                <button
+                                  key={att.id || idx}
+                                  type="button"
+                                  onClick={() => openAttachmentDataUrl(att)}
+                                  className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold cursor-pointer ${
+                                    isAgent
+                                      ? "bg-white/15 text-white hover:bg-white/25"
+                                      : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                                  }`}
+                                >
+                                  <FileText className="h-3.5 w-3.5 shrink-0" />
+                                  <span className="truncate max-w-[220px]">{att.filename}</span>
+                                  <span className="opacity-75 shrink-0">
+                                    ({Math.max(1, Math.round(att.size / 1024))}KB)
+                                  </span>
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        )}
                       </div>
                       <span className="mt-1 px-1 text-[11px] text-slate-400">
                         {isAgent ? "あなた（返信）" : selected.customerName || "顧客"} ·{" "}
@@ -410,11 +507,60 @@ export default function InquiriesPage() {
                   placeholder="顧客への返信メッセージを入力...（送信すると顧客のメールアドレスにも届きます）"
                   className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-emerald-700 focus:ring-2 focus:ring-emerald-700/15"
                 />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] text-slate-500">
-                    送信先: {selected.customerEmail || "メールアドレス未登録"}
-                  </span>
-                  <Button type="submit" disabled={sending || !replyText.trim()}>
+                {pendingFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {pendingFiles.map((f, idx) => (
+                      <div
+                        key={`${f.filename}-${idx}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700"
+                      >
+                        <FileText className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                        <span className="max-w-[180px] truncate">{f.filename}</span>
+                        <span className="text-[11px] text-slate-400">
+                          ({Math.max(1, Math.round(f.size / 1024))}KB)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="ml-0.5 rounded p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          aria-label="添付を削除"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      accept="application/pdf,image/png,image/jpeg,image/webp,image/gif"
+                      onChange={(e) => void handleFilesSelected(e.target.files)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={pendingFiles.length >= 3}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Paperclip className="h-3.5 w-3.5 text-emerald-700" />
+                      PDF・画像を添付
+                    </button>
+                    <span className="text-[11px] text-slate-500">
+                      送信先: {selected.customerEmail || "メールアドレス未登録"}
+                    </span>
+                  </div>
+                  <Button
+                    type="submit"
+                    disabled={sending || (!replyText.trim() && pendingFiles.length === 0)}
+                  >
                     {sending ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (

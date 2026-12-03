@@ -333,7 +333,7 @@ export const api = {
     }),
     reply: endpoint({
       method: "POST", key: "inquiries.reply", path: (a) => `/api/inquiries/${id(a)}/reply`,
-      body: (a) => ({ message: a.message }),
+      body: (a) => ({ message: a.message, attachments: a.attachments }),
       invalidates: ["inquiries", "inquiries.unreadCount"],
     }),
     updateStatus: endpoint({

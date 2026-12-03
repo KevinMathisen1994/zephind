@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import {
   Building2,
   CheckCircle2,
+  FileText,
   Heart,
   Loader2,
   MapPin,
@@ -41,11 +42,34 @@ interface PublicListing {
   elevator?: boolean | null;
 }
 
+interface InquiryAttachment {
+  id?: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+}
+
 interface InquiryMessage {
   id: string;
   sender: "customer" | "agent";
   body: string;
   createdAt: number;
+  attachments?: InquiryAttachment[];
+}
+
+function openAttachmentDataUrl(att: InquiryAttachment) {
+  try {
+    const [header, b64] = att.dataUrl.split(",");
+    const mime = header.match(/data:([^;]+)/)?.[1] || att.mimeType;
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    window.open(url, "_blank", "noopener,noreferrer");
+  } catch {
+    window.open(att.dataUrl, "_blank", "noopener,noreferrer");
+  }
 }
 
 interface PublicInquiry {
@@ -320,7 +344,41 @@ export default function PublicPropertyPage() {
                           : "bg-white border border-slate-200 text-slate-800 rounded-bl-sm"
                       }`}
                     >
-                      {m.body}
+                      <div>{m.body}</div>
+                      {m.attachments && m.attachments.length > 0 && (
+                        <div className="mt-2.5 space-y-2">
+                          {m.attachments.map((att, idx) =>
+                            att.mimeType.startsWith("image/") ? (
+                              <button
+                                key={att.id || idx}
+                                type="button"
+                                onClick={() => openAttachmentDataUrl(att)}
+                                className="block overflow-hidden rounded-lg border border-slate-200 cursor-pointer"
+                                title={att.filename}
+                              >
+                                <img
+                                  src={att.dataUrl}
+                                  alt={att.filename}
+                                  className="max-h-56 max-w-full object-contain bg-slate-50"
+                                />
+                              </button>
+                            ) : (
+                              <button
+                                key={att.id || idx}
+                                type="button"
+                                onClick={() => openAttachmentDataUrl(att)}
+                                className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 cursor-pointer"
+                              >
+                                <FileText className="h-4 w-4 shrink-0 text-emerald-700" />
+                                <span className="truncate max-w-[240px]">{att.filename}</span>
+                                <span className="text-slate-400 shrink-0">
+                                  ({Math.max(1, Math.round(att.size / 1024))}KB)
+                                </span>
+                              </button>
+                            ),
+                          )}
+                        </div>
+                      )}
                     </div>
                     <span className="mt-1 px-1 text-[11px] text-slate-400">
                       {isCustomer ? "あなた" : "担当者"} · {formatDateTime(m.createdAt)}
