@@ -33,6 +33,9 @@ export interface DigestListing {
 }
 export interface DigestGroup { orderId: string; orderName: string; listings: DigestListing[] }
 
+/** Most recent 08:00 JST: the report cutoff, and where the app's 新着 starts (Orders.tsx lastReportCutoff). */
+export const lastReportCutoff = (ms: number) => Math.floor((ms + JST_MS - 8 * 60 * 60 * 1000) / DAY_MS) * DAY_MS - JST_MS + 8 * 60 * 60 * 1000;
+
 /** JST calendar day, e.g. "2026/11/28". */
 export const jstDay = (ms: number) => new Date(ms + JST_MS).toISOString().slice(0, 10).replace(/-/g, "/");
 
@@ -96,13 +99,14 @@ export async function renderPdf(html: string): Promise<Buffer> {
   }
 }
 
-/** New matches for one user since `since`, grouped by order (orders in name order, newest match first). */
-export async function collectGroups(userId: string, since: number): Promise<DigestGroup[]> {
+/** New matches for one user in (since, until], grouped by order (orders in name order, newest match first). */
+export async function collectGroups(userId: string, since: number, until = Date.now()): Promise<DigestGroup[]> {
   const { data: matches, error } = await db.raw
     .from("matching")
     .select("orderId,listingId,score,_creationTime")
     .eq("userId", userId)
     .gt("_creationTime", since)
+    .lte("_creationTime", until)
     .order("_creationTime", { ascending: false })
     .limit(MAX_MATCHES);
   if (error) throw new Error(`digest matches: ${error.message}`);
@@ -135,14 +139,16 @@ export async function collectGroups(userId: string, since: number): Promise<Dige
 }
 
 /**
- * Builds and emails one user's report. A test covers the last 24h, says so in the subject, and does not
+ * Builds and emails one user's report: matches from 08:00 JST the day before to 08:00 today. A test says so in the subject and does not
  * count as the day's report. `sent` is false when the email could not be sent (so the caller can retry).
  */
 export async function sendDigest(s: AlertSettingsRecord, now: number, opts: { test?: boolean } = {}): Promise<{ sent: boolean; total: number; error?: string }> {
   if (!s.emailAddress) return { sent: false, total: 0, error: "通知先メールアドレスが未設定です" };
   const appUrl = process.env.APP_URL ?? "";
   const today = jstDay(now);
-  const groups = await collectGroups(s.userId, opts.test ? now - DAY_MS : (s.lastDigestAt ?? now - DAY_MS));
+  // What the app showed as 新着 until this morning's 08:00 cutoff. A late send still covers exactly that day.
+  const cutoff = lastReportCutoff(now);
+  const groups = await collectGroups(s.userId, cutoff - DAY_MS, cutoff);
   const total = groups.reduce((n, g) => n + g.listings.length, 0);
   const message = total ? `本日の新着物件は${total}件です。` : "本日の新着物件はありませんでした。";
   const detail = total ? "詳細は添付PDFをご覧ください。" : "";

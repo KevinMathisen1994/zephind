@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
-import { jstDay, renderDigestHtml } from "./dailyDigest";
+import { jstDay, lastReportCutoff, renderDigestHtml } from "./dailyDigest";
 import { zephindLink } from "../services/alertNotifier";
 
 // 2026-11-27 20:00 UTC is already 11/28 in JST.
 assert.equal(jstDay(Date.UTC(2026, 10, 27, 20)), "2026/11/28");
 assert.equal(jstDay(Date.UTC(2026, 10, 27, 14)), "2026/11/27");
+// 08:00 JST = 23:00 UTC the day before.
+assert.equal(lastReportCutoff(Date.parse("2026-12-04T07:59:00+09:00")), Date.parse("2026-12-03T08:00:00+09:00"));
+assert.equal(lastReportCutoff(Date.parse("2026-12-04T08:00:00+09:00")), Date.parse("2026-12-04T08:00:00+09:00"));
+assert.equal(lastReportCutoff(Date.parse("2026-12-04T23:30:00+09:00")), Date.parse("2026-12-04T08:00:00+09:00"));
 
 assert.equal(zephindLink("https://app.example/", "l1", "o 1"), "https://app.example/orders/o%201?focusListing=l1");
 assert.equal(zephindLink("https://app.example", "l1"), "https://app.example/orders?focusListing=l1");

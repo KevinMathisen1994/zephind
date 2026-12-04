@@ -448,12 +448,16 @@ function specText(
   return labels.map((l) => specs[l]).find(Boolean);
 }
 
-/** Matched to the order in the last 24h: the one meaning of 新着 in this UI. */
+/** Most recent 08:00 JST, when the daily 新着物件レポート cuts off. Same rule as matching_summary and dailyDigest.ts. */
+function lastReportCutoff(now = Date.now()): number {
+  const DAY = 24 * 60 * 60 * 1000;
+  const EIGHT_JST = -1 * 60 * 60 * 1000; // 08:00 JST is 23:00 UTC of the day before
+  return Math.floor((now - EIGHT_JST) / DAY) * DAY + EIGHT_JST;
+}
+
+/** Matched to the order since this morning's 08:00 report: the one meaning of 新着 in this UI. */
 function isFoundToday(match: Doc<"matching"> | undefined): boolean {
-  return (
-    match?._creationTime != null &&
-    Date.now() - match._creationTime <= 24 * 60 * 60 * 1000
-  );
+  return match?._creationTime != null && match._creationTime > lastReportCutoff();
 }
 
 const BASE_FILTERS: ListingFilter[] = [
@@ -4164,11 +4168,7 @@ export default function OrdersPage() {
                       : (orderCounts?.total ?? orderMatchList?.length ?? 0);
                   const recentMatchesInOrder =
                     orderCounts?.new24h ??
-                    (orderMatchList ?? []).filter(
-                      (m) =>
-                        m._creationTime &&
-                        Date.now() - m._creationTime <= 24 * 60 * 60 * 1000,
-                    ).length;
+                    (orderMatchList ?? []).filter((m) => isFoundToday(m)).length;
                   const selectedCountForOrder = (orderMatchList ?? []).filter(
                     (m) => selectedForProposal.has(m._id),
                   ).length;
