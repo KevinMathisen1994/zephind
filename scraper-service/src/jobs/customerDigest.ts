@@ -327,7 +327,14 @@ export async function sendCustomerDailyDigests(now = Date.now()): Promise<number
 
         const listingIds = [...new Set(visibleMatches.map((m: any) => m.listingId as string))];
         const rawListings = await db.selectIn("listings", SAFE_LISTING_COLS, "_id", listingIds);
-        const byId = new Map(rawListings.map((l: any) => [l._id as string, l]));
+        // Listings no scrape has seen for 14 days are likely gone; the app hides them too (api/matching.ts).
+        // Read apart from SAFE_LISTING_COLS so `source` never reaches the email.
+        const staleIds = new Set(
+          (await db.selectIn("listings", "_id,source,lastSeenAt", "_id", listingIds))
+            .filter((l: any) => l.source !== "email" && l.lastSeenAt != null && Date.now() - Number(l.lastSeenAt) > 14 * 24 * 60 * 60 * 1000)
+            .map((l: any) => l._id as string),
+        );
+        const byId = new Map(rawListings.filter((l: any) => !staleIds.has(l._id)).map((l: any) => [l._id as string, l]));
 
         const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
         const deduped: CustomerSafeListing[] = [];

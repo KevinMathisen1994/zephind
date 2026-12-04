@@ -4,7 +4,8 @@ name: Daily digest
 # Runs in its own workflow so scrape timing or failures never delay the morning email.
 on:
   schedule:
-    # 08:00 JST (UTC+9 = 23:00 UTC the previous day).
+    # 08:00 JST (UTC+9 = 23:00 UTC the previous day). Backup only: GitHub may skip schedules, so
+    # Supabase pg_cron also dispatches this workflow (supabase/migrations/0033_daily_digest_cron.sql).
     - cron: "0 23 * * *"
   workflow_dispatch:
 

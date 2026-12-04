@@ -12,7 +12,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const JST_MS = 9 * 60 * 60 * 1000;
 // shortcut: caps one digest at 3000 new matches; a normal day is a few hundred. Page the query if that ever binds.
 const MAX_MATCHES = 3000;
-const LISTING_COLS = "_id,title,price,address,ward,area,landSize,layout,station,propertyType,source,url";
+const LISTING_COLS = "_id,title,price,address,ward,area,landSize,layout,station,propertyType,source,url,lastSeenAt";
+// Same rule as the match lists (api/matching.ts): a scraped listing unseen for 14 days is likely gone.
+const STALE_MS = 14 * DAY_MS;
 
 export interface DigestListing {
   id: string;
@@ -107,6 +109,10 @@ export async function collectGroups(userId: string, since: number): Promise<Dige
   if (!matches?.length) return [];
 
   const orders = await db.list("orders", { where: { userId } });
+  // Listings the user hid (非表示) stay out of the report, as they do in the app.
+  const hidden = await db.list("hiddenListings", { where: { userId } });
+  const hiddenIds = new Set(hidden.map((h) => h.listingId));
+  const hiddenKeys = new Set(hidden.map((h) => h.dupKey).filter(Boolean));
   const listingIds = [...new Set(matches.map((m) => m.listingId).filter(Boolean))] as string[];
   const listings = new Map((await db.selectIn("listings", LISTING_COLS, "_id", listingIds)).map((l) => [l._id, l]));
 
@@ -115,9 +121,11 @@ export async function collectGroups(userId: string, since: number): Promise<Dige
     const order = orders.find((o) => o._id === m.orderId);
     const l = listings.get(m.listingId);
     if (!order || !l) continue; // order or listing deleted since
+    if (l.source !== "email" && l.lastSeenAt != null && Date.now() - Number(l.lastSeenAt) > STALE_MS) continue;
     const g: DigestGroup = groups.get(order._id) ?? { orderId: order._id, orderName: order.name || `オーダー #${order._id.slice(0, 6)}`, listings: [] };
     // Same rule as the Orders list: one row per property, even when a portal lists it several times.
     const key = l.address && l.price && l.area != null ? `${l.address}|${l.price}|${l.area}` : l._id;
+    if (hiddenIds.has(l._id) || hiddenKeys.has(key)) continue;
     if (!g.listings.some((x) => x.id === l._id || (x.address && x.price && x.area != null && `${x.address}|${x.price}|${x.area}` === key))) {
       g.listings.push({ ...(l as Omit<DigestListing, "id">), id: l._id, score: m.score });
     }
