@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import type { ReactNode } from "react";
 import type { DealSignal, Doc } from "../lib/dataModel";
+import { formatMan } from "../lib/utils";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -46,6 +48,47 @@ export function isNegotiationCandidate(
   return Boolean(listing.priceDropped) || domDays >= 106;
 }
 
+/** Lines explaining a 売り急ぎ score from the listing's own fields; the signal's reason string alone hides the numbers. */
+function urgencyDetails(listing: Doc<"listings"> | undefined, signal: DealSignal, now = Date.now()): string[] {
+  const lines: string[] = [];
+  if (listing?.postedAt) {
+    const days = Math.max(0, Math.floor((now - listing.postedAt) / DAY_MS));
+    const label = listing.postedDateKind === "updated" ? "情報更新日" : "掲載日";
+    lines.push(`${label}: ${new Date(listing.postedAt).toLocaleDateString("ja-JP")}（${days}日前）`);
+  }
+  const chain = [listing?.initialPrice, listing?.previousPrice, listing?.price]
+    .filter((p): p is number => typeof p === "number" && p > 0)
+    .filter((p, i, arr) => i === 0 || p !== arr[i - 1]);
+  if (chain.length >= 2) {
+    const pct = ((chain[chain.length - 1] - chain[0]) / chain[0]) * 100;
+    lines.push(`価格推移: ${chain.map((p) => `${formatMan(p)}円`).join(" → ")}（${pct > 0 ? "+" : ""}${pct.toFixed(1)}%）`);
+  } else {
+    lines.push("価格推移: 取得後の価格変更なし");
+  }
+  if (signal.reason) lines.push(`判定根拠: ${signal.reason}`);
+  return lines;
+}
+
+/** Hover / focus (tap on touch) popover; no tooltip library in this app, and title= can't show several lines. */
+function HoverNote({ children, lines }: { children: ReactNode; lines: string[] }) {
+  return (
+    <span className="group relative inline-flex" tabIndex={0}>
+      {children}
+      <span
+        role="tooltip"
+        className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100 transition-opacity absolute left-0 top-full z-30 mt-1 w-80 rounded-lg border border-slate-200 bg-white p-2.5 text-left text-[12.5px] font-normal leading-relaxed text-slate-700 shadow-lg"
+      >
+        {lines.map((l) => (
+          <span key={l} className="block">{l}</span>
+        ))}
+        <span className="mt-1 block text-[11.5px] text-slate-500">
+          ※価格推移は当システムが初めて取得した後の変更のみです。それ以前の価格は掲載元が公開していないため分かりません。
+        </span>
+      </span>
+    </span>
+  );
+}
+
 export function DealScoreBadge({
   listing,
   match,
@@ -59,6 +102,7 @@ export function DealScoreBadge({
   const score = getListingDealScore(listing, match);
   const signals = getListingDealSignals(listing, match);
   const flags = getListingDealFlags(listing, match);
+  const urgency = signals.find((s) => s.key === "d");
 
   if (score == null && flags.length === 0) return null;
 
@@ -103,6 +147,14 @@ export function DealScoreBadge({
           </button>
         )}
 
+        {urgency && urgency.value >= 0.5 && (
+          <HoverNote lines={urgencyDetails(listing, urgency)}>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-bold bg-amber-50 text-amber-800 border border-amber-200 cursor-help">
+              売り急ぎ
+            </span>
+          </HoverNote>
+        )}
+
         {flags.map((flag, i) => (
           <span
             key={`${flag}-${i}`}
@@ -119,9 +171,17 @@ export function DealScoreBadge({
         <div className="mt-0.5 rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2 text-[12.5px] text-slate-700 space-y-1">
           {signals.map((s) => (
             <div key={s.key} className="flex items-start justify-between gap-3">
-              <span className="font-semibold text-slate-800 shrink-0">
-                {s.label}
-              </span>
+              {s.key === "d" ? (
+                <HoverNote lines={urgencyDetails(listing, s)}>
+                  <span className="font-semibold text-slate-800 shrink-0 underline decoration-dotted cursor-help">
+                    {s.label}
+                  </span>
+                </HoverNote>
+              ) : (
+                <span className="font-semibold text-slate-800 shrink-0">
+                  {s.label}
+                </span>
+              )}
               <span className="text-slate-600 flex-1">{s.reason}</span>
               <span className="font-mono text-[11.5px] font-bold text-slate-500 shrink-0">
                 {Math.round(s.value * 100)}点 (重み{s.weight})

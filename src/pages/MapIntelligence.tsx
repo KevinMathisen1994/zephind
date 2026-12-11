@@ -181,10 +181,11 @@ export default function MapIntelligencePage() {
               className="h-8.5 px-2.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 cursor-pointer focus:outline-none"
             >
               <option value="all">すべての構造</option>
-              <option value="RC">RC (鉄筋コンクリート)</option>
-              <option value="SRC">SRC (鉄骨鉄筋コンクリート)</option>
-              <option value="S">鉄骨造 (S)</option>
+              <option value="S">S造（鉄骨造）</option>
+              <option value="RC">RC造（鉄筋コンクリート）</option>
+              <option value="SRC">SRC造（鉄骨鉄筋コンクリート）</option>
               <option value="木造">木造</option>
+              <option value="軽量鉄骨">軽量鉄骨造</option>
             </select>
           </div>
         </div>

@@ -90,6 +90,7 @@ import {
   assessPropertyHazard,
 } from "../lib/geoIntelligence";
 import type { Doc, Id } from "../lib/dataModel";
+import { structureCodeForTerm, structureLabel, structureOptionsFor } from "../lib/structure";
 
 const GMAPS_KEY = import.meta.env
   .VITE_NEXT_PUBLIC_GOOGLE_MAPS_API_KEY as string;
@@ -557,10 +558,20 @@ function describePostedDate(listing: Doc<"listings"> | undefined): {
   };
 }
 
-/** Collapse portal synonyms (e.g. Tokyu's "マンション一棟売") into the standard label. */
-function normalizeFilterPropertyType(type: string | undefined): string | undefined {
+/**
+ * Collapse portal synonyms (アパート一棟売, ビル一棟, マンション一棟売 …) into one chip each.
+ * Hotels keep their own chip, labelled the way the client asked.
+ */
+function normalizeFilterPropertyType(listing: Doc<"listings"> | undefined): string | undefined {
+  const type = listing?.propertyType;
   if (!type) return undefined;
-  if (type === "マンション一棟売") return "一棟マンション";
+  const t = type.replace(/\s/g, "");
+  const whole = /(一棟|1棟|１棟)/.test(t);
+  if (/ホテル|旅館/.test(t) && (whole || /マンション/.test(t))) return "一棟マンション（旅館業を含む）";
+  if (/ビル/.test(t)) return "ビル";
+  // A plain アパート for sale (broker emails) is a whole building too; a rental one is a unit.
+  if (/アパート/.test(t) && (whole || listing.dealType !== "rent")) return "一棟アパート";
+  if (whole && /マンション/.test(t)) return "一棟マンション";
   return type;
 }
 
@@ -584,7 +595,7 @@ function buildListingFilters(
   // empty chips.
   const typeCounts = new Map<string, number>();
   for (const row of rows) {
-    const type = normalizeFilterPropertyType(row.listing?.propertyType);
+    const type = normalizeFilterPropertyType(row.listing);
     if (type) typeCounts.set(type, (typeCounts.get(type) ?? 0) + 1);
   }
 
@@ -621,7 +632,7 @@ function passesListingFilter(
 ): boolean {
   if (!filterKey || filterKey === "all") return true;
   if (filterKey.startsWith("type:")) {
-    return normalizeFilterPropertyType(listing?.propertyType) === filterKey.slice("type:".length);
+    return normalizeFilterPropertyType(listing) === filterKey.slice("type:".length);
   }
   const filter = BASE_FILTERS.find((f) => f.key === filterKey);
   return filter ? filter.test(match, listing, score) : true;
@@ -2484,6 +2495,7 @@ export default function OrdersPage() {
   const showsBuildingAge = hasType(BUILDING_TYPES);
   const showsYield = hasType(INCOME_TYPES);
   const showsAnyAreaField = showsUnitArea || showsLandArea;
+  const structureOptions = structureOptionsFor(propertyTypes);
 
   const resetForm = () => {
     setEditingOrderId(null);
@@ -2706,7 +2718,8 @@ export default function OrdersPage() {
         excludeNoPrice: dealType === "buy" && !includeNoPrice,
         autoScrape,
         minElevators: minElevators ? Number(minElevators) : undefined,
-        structureTypes: structureTypes.length > 0 ? structureTypes : undefined,
+        // Only structures still offered for the chosen types; [] rather than undefined so unticking all clears a stored list.
+        structureTypes: structureTypes.filter((c) => structureOptions.includes(c)),
         layoutTypes: layoutTypes.length > 0 ? layoutTypes : undefined,
       };
 
@@ -3558,6 +3571,39 @@ export default function OrdersPage() {
                         )}
                       </div>
                     ))}
+                    {structureOptions.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span className="text-[14px] font-bold text-slate-500 w-full sm:w-28 shrink-0">
+                          構造
+                        </span>
+                        {structureOptions.map((code) => {
+                          const isSelected = structureTypes.includes(code);
+                          return (
+                            <button
+                              type="button"
+                              key={code}
+                              onClick={() =>
+                                setStructureTypes((prev) =>
+                                  prev.includes(code)
+                                    ? prev.filter((x) => x !== code)
+                                    : [...prev, code],
+                                )
+                              }
+                              className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-all duration-150 ${
+                                isSelected
+                                  ? "bg-emerald-700 text-white border-emerald-700 shadow-sm"
+                                  : "bg-white text-slate-700 border-slate-200 hover:border-slate-300"
+                              }`}
+                            >
+                              {structureLabel(code)}
+                            </button>
+                          );
+                        })}
+                        <span className="text-xs text-slate-500 w-full">
+                          未選択ならすべての構造が対象です。鉄骨造・S造など掲載元ごとの表記の違いは自動でまとめて判定します。構造の記載がない物件は除外せず、評価を下げて表示します。
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {ownerChange && (
@@ -4815,7 +4861,12 @@ export default function OrdersPage() {
                                         [l?.title, l?.address, l?.ward, l?.station, l?.source, SOURCE_LABELS[l?.source ?? ""], l?.propertyType, l?.layout, l?.structure].join(" "),
                                       );
                                       // Every word must appear somewhere, so "目黒 RC" narrows instead of widening.
-                                      if (!searchTerms.every((t) => hay.includes(t))) return false;
+                                      // A structure word (鉄骨造, S造, RC …) matches by code, so 鉄骨造 finds S造 listings and RC skips SRC.
+                                      const termHits = (t: string) => {
+                                        const code = structureCodeForTerm(t);
+                                        return code && l?.structureType ? l.structureType === code : hay.includes(t);
+                                      };
+                                      if (!searchTerms.every(termHits)) return false;
                                     }
                                     // Not seen by any scrape for 14 days: the portal has most likely
                                     // taken it down. No lastSeenAt (older rows) stays visible.
@@ -5135,7 +5186,7 @@ export default function OrdersPage() {
                                                             ? "新築"
                                                             : `築${new Date().getFullYear() - listing.buildYear}年`
                                                           : null,
-                                                        listing?.structureType ||
+                                                        structureLabel(listing?.structureType) ||
                                                           listing?.structure ||
                                                           null,
                                                         listing?.yield != null

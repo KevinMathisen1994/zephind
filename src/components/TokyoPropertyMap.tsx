@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo } from "react";
+import { structureLabel } from "../lib/structure";
 import { formatMan } from "../lib/utils";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -341,7 +342,7 @@ export const TokyoPropertyMap: React.FC<TokyoPropertyMapProps> = ({
       const popupHtml = `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; min-width: 180px; padding: 2px;">
           <div style="font-size: 10px; font-weight: 800; color: #166534; text-transform: uppercase; letter-spacing: 0.05em;">
-            ${listing.ward || "東京都"} ${listing.structureType ? `· ${listing.structureType}` : ""}
+            ${listing.ward || "東京都"} ${listing.structureType ? `· ${structureLabel(listing.structureType)}` : ""}
           </div>
           <div style="font-size: 12px; font-weight: 800; color: #0f172a; margin-top: 2px; line-height: 1.3;">
             ${listing.title || listing.address || "物件詳細"}
@@ -534,7 +535,7 @@ export const TokyoPropertyMap: React.FC<TokyoPropertyMapProps> = ({
                   </span>
                   {activeListing.structureType && (
                     <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-[13.5px] font-black text-emerald-800">
-                      {activeListing.structureType}
+                      {structureLabel(activeListing.structureType)}
                     </span>
                   )}
                   {activeListing.score && (
