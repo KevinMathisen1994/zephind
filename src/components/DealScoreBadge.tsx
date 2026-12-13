@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { AlertTriangle, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import type { DealSignal, Doc } from "../lib/dataModel";
@@ -69,22 +70,33 @@ function urgencyDetails(listing: Doc<"listings"> | undefined, signal: DealSignal
   return lines;
 }
 
-/** Hover / focus (tap on touch) popover; no tooltip library in this app, and title= can't show several lines. */
+/** Hover / focus (tap on touch) popover, portaled to <body> so the card's overflow-hidden can't clip it. */
 function HoverNote({ children, lines }: { children: ReactNode; lines: string[] }) {
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const show = (e: { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.left, window.innerWidth - 328)) });
+  };
+  const hide = () => setPos(null);
   return (
-    <span className="group relative inline-flex" tabIndex={0}>
+    <span className="inline-flex" tabIndex={0} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       {children}
-      <span
-        role="tooltip"
-        className="invisible opacity-0 group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100 transition-opacity absolute left-0 top-full z-30 mt-1 w-80 rounded-lg border border-slate-200 bg-white p-2.5 text-left text-[12.5px] font-normal leading-relaxed text-slate-700 shadow-lg"
-      >
-        {lines.map((l) => (
-          <span key={l} className="block">{l}</span>
-        ))}
-        <span className="mt-1 block text-[11.5px] text-slate-500">
-          ※価格推移は当システムが初めて取得した後の変更のみです。それ以前の価格は掲載元が公開していないため分かりません。
-        </span>
-      </span>
+      {pos &&
+        createPortal(
+          <span
+            role="tooltip"
+            style={{ top: pos.top, left: pos.left }}
+            className="fixed z-50 w-80 rounded-lg border border-slate-200 bg-white p-2.5 text-left text-[12.5px] font-normal leading-relaxed text-slate-700 shadow-lg pointer-events-none"
+          >
+            {lines.map((l) => (
+              <span key={l} className="block">{l}</span>
+            ))}
+            <span className="mt-1 block text-[11.5px] text-slate-500">
+              ※価格推移は当システムが初めて取得した後の変更のみです。それ以前の価格は掲載元が公開していないため分かりません。
+            </span>
+          </span>,
+          document.body,
+        )}
     </span>
   );
 }
