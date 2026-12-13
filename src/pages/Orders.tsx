@@ -2540,6 +2540,7 @@ export default function OrdersPage() {
     setSendCustomerEmail(true);
   };
 
+  // Supabase returns empty columns as null, not undefined; != null keeps them from loading as "null".
   const handleEditClick = (order: Doc<"orders">) => {
     setEditingOrderId(order._id);
     setOrderName(order.name || "");
@@ -2552,35 +2553,35 @@ export default function OrdersPage() {
           : [],
     );
     setDealType(order.dealType === "rent" ? "rent" : "buy");
-    setPriceMin(order.priceMin !== undefined ? String(order.priceMin) : "");
-    setPriceMax(order.priceMax !== undefined ? String(order.priceMax) : "");
-    setRentMin(order.rentMin !== undefined ? String(order.rentMin) : "");
-    setRentMax(order.rentMax !== undefined ? String(order.rentMax) : "");
+    setPriceMin(order.priceMin != null ? String(order.priceMin) : "");
+    setPriceMax(order.priceMax != null ? String(order.priceMax) : "");
+    setRentMin(order.rentMin != null ? String(order.rentMin) : "");
+    setRentMax(order.rentMax != null ? String(order.rentMax) : "");
     setMaxDeposit(
-      order.maxDeposit !== undefined ? String(order.maxDeposit) : "",
+      order.maxDeposit != null ? String(order.maxDeposit) : "",
     );
     setMaxKeyMoney(
-      order.maxKeyMoney !== undefined ? String(order.maxKeyMoney) : "",
+      order.maxKeyMoney != null ? String(order.maxKeyMoney) : "",
     );
     setPetsRequired(!!order.petsRequired);
     setWalkMinutes(
-      order.walkMinutes !== undefined
+      order.walkMinutes != null
         ? String(order.walkMinutes)
-        : order.criteria?.walkMinutes !== undefined
+        : order.criteria?.walkMinutes != null
           ? String(order.criteria.walkMinutes)
           : "",
     );
     setMinBuildingCoverageRatio(
-      order.minBuildingCoverageRatio !== undefined
+      order.minBuildingCoverageRatio != null
         ? String(order.minBuildingCoverageRatio)
-        : order.criteria?.minBuildingCoverageRatio !== undefined
+        : order.criteria?.minBuildingCoverageRatio != null
           ? String(order.criteria.minBuildingCoverageRatio)
           : "",
     );
     setMinFloorAreaRatio(
-      order.minFloorAreaRatio !== undefined
+      order.minFloorAreaRatio != null
         ? String(order.minFloorAreaRatio)
-        : order.criteria?.minFloorAreaRatio !== undefined
+        : order.criteria?.minFloorAreaRatio != null
           ? String(order.criteria.minFloorAreaRatio)
           : "",
     );
@@ -2588,36 +2589,36 @@ export default function OrdersPage() {
     setOwnerChange(!!order.ownerChange);
     setIncludeNoPrice(!order.excludeNoPrice);
     setLandSizeMin(
-      order.landSizeMin !== undefined ? String(order.landSizeMin) : "",
+      order.landSizeMin != null ? String(order.landSizeMin) : "",
     );
     setLandSizeMax(
-      order.landSizeMax !== undefined ? String(order.landSizeMax) : "",
+      order.landSizeMax != null ? String(order.landSizeMax) : "",
     );
     setBuildingSizeMin(
-      order.buildingSizeMin !== undefined ? String(order.buildingSizeMin) : "",
+      order.buildingSizeMin != null ? String(order.buildingSizeMin) : "",
     );
     setBuildingSizeMax(
-      order.buildingSizeMax !== undefined ? String(order.buildingSizeMax) : "",
+      order.buildingSizeMax != null ? String(order.buildingSizeMax) : "",
     );
     setMaxBuildAge(
-      order.maxBuildAge !== undefined ? String(order.maxBuildAge) : "",
+      order.maxBuildAge != null ? String(order.maxBuildAge) : "",
     );
     setMinBuildYear(
-      order.minBuildYear !== undefined ? String(order.minBuildYear) : "",
+      order.minBuildYear != null ? String(order.minBuildYear) : "",
     );
-    setMinYield(order.minYield !== undefined ? String(order.minYield) : "");
-    setMaxYield(order.maxYield !== undefined ? String(order.maxYield) : "");
+    setMinYield(order.minYield != null ? String(order.minYield) : "");
+    setMaxYield(order.maxYield != null ? String(order.maxYield) : "");
     setMinRoadWidth(
-      order.minRoadWidth !== undefined ? String(order.minRoadWidth) : "",
+      order.minRoadWidth != null ? String(order.minRoadWidth) : "",
     );
     setMinTotalUnits(
-      order.minTotalUnits !== undefined ? String(order.minTotalUnits) : "",
+      order.minTotalUnits != null ? String(order.minTotalUnits) : "",
     );
-    setMaxFloor(order.maxFloor !== undefined ? String(order.maxFloor) : "");
+    setMaxFloor(order.maxFloor != null ? String(order.maxFloor) : "");
     setExcludeFirstFloor(!!order.excludeFirstFloor);
     setAutoScrape(order.autoScrape ?? "3");
     setMinElevators(
-      order.minElevators !== undefined ? String(order.minElevators) : "",
+      order.minElevators != null ? String(order.minElevators) : "",
     );
     setStructureTypes(order.structureTypes || []);
     setLayoutTypes(order.layoutTypes || []);
@@ -3720,6 +3721,7 @@ export default function OrdersPage() {
                         <Input
                           type="number"
                           min="0"
+                          step="0.5"
                           placeholder="例: 5.5"
                           value={minYield}
                           onChange={(e) => setMinYield(e.target.value)}
@@ -4398,6 +4400,12 @@ export default function OrdersPage() {
                                 order.ownerChange ? "オーナーチェンジ" : null,
                                 order.buildingSizeMin || order.buildingSizeMax
                                   ? `専有面積 ${fmtRange(order.buildingSizeMin, order.buildingSizeMax, "㎡")}`
+                                  : null,
+                                (order.minBuildingCoverageRatio ?? order.criteria?.minBuildingCoverageRatio)
+                                  ? `建ぺい率${order.minBuildingCoverageRatio ?? order.criteria?.minBuildingCoverageRatio}%以上`
+                                  : null,
+                                (order.minFloorAreaRatio ?? order.criteria?.minFloorAreaRatio)
+                                  ? `容積率${order.minFloorAreaRatio ?? order.criteria?.minFloorAreaRatio}%以上`
                                   : null,
                                 detailCustomer
                                   ? `顧客: ${detailCustomer.name}`
