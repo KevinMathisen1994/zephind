@@ -440,10 +440,9 @@ ingestRouter.post("/scrape", route(async (req) => {
           initialPrice: initPrice,
           priceDropped: isDrop,
           priceChangedAt: Date.now(),
+          // A rise must clear the old drop %, or the 値下げ tag and 売り急ぎ keep showing it.
+          priceDropPct: dropPct,
         };
-        if (dropPct != null) {
-          patchData.priceDropPct = dropPct;
-        }
 
         try {
           await db.patch("listings", existing._id, patchData);

@@ -218,4 +218,25 @@ const DAY = 24 * 60 * 60 * 1000;
   assert.equal(g.cheapestId, "a");
 }
 
+// 8. A price RISE with a stale priceDropPct (from an earlier drop) must not read as 値下げ.
+{
+  const res = computeDealScore(
+    {
+      _id: "rise",
+      ward: "港区",
+      propertyType: "土地",
+      price: 4250,
+      previousPrice: 1000,
+      initialPrice: 1000,
+      priceDropped: false,
+      priceDropPct: 76.5,
+      postedAt: NOW - 120 * DAY,
+      source: "suumo",
+    },
+    { now: NOW },
+  );
+  const sigD = res.signals.find((s) => s.key === "d");
+  assert.ok(!sigD || !sigD.reason.includes("値下げ"), `stale drop shown: ${sigD?.reason}`);
+}
+
 console.log("All dealScore unit tests passed (7/7 assertions suites).");

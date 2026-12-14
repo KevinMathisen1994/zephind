@@ -758,7 +758,7 @@ function evalSignalD(
   const totalDropPct =
     basePrice != null && price != null && price < basePrice && basePrice > 0
       ? ((basePrice - price) / basePrice) * 100
-      : dropPctField != null && dropPctField > 0
+      : hasDrop && dropPctField != null && dropPctField > 0
         ? dropPctField
         : 0;
 

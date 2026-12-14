@@ -230,24 +230,60 @@ export function parseBuildYear(text: string): number | undefined {
   return undefined;
 }
 
-/** Parses building coverage ratio and floor area ratio percentages. */
-export function parseBcrFar(text: string): { bcr?: number; far?: number } {
-  if (!text) return {};
-  // Sites write 建ペい率 (katakana), 建蔽率, full-width ％／, and "建ぺい率：40/容積率：80" without %.
-  text = text.normalize("NFKC");
-  const both = text.match(/([0-9.]+)%\s*[/／・\s]\s*([0-9.]+)%/);
-  if (both) {
-    return { bcr: parseFloat(both[1]), far: parseFloat(both[2]) };
-  }
+/**
+ * Parses 建ぺい率/容積率. A cell like 「80%・60%」 lists two zones of the SAME ratio, so each label's
+ * own value wins; a combined label (「建ぺい率／容積率 60%／200%」) is read as two "/"-separated groups.
+ */
+export function parseBcrFar(input: string): { bcr?: number; far?: number } {
+  if (!input) return {};
+  // NFKC: sites write 建ペい率 (katakana), full-width ％／ and digits.
+  const text = input.normalize("NFKC");
+  const BCR = /建(?:[ぺペへ]い|蔽)率/;
+  const lead = (s: string) => s.match(/^[\s:/]*(\d+(?:\.\d+)?)/)?.[1];
+  const nums = (s: string) => {
+    const pct = [...s.matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map((m) => parseFloat(m[1]));
+    return pct.length ? pct : [...s.matchAll(/(\d+(?:\.\d+)?)/g)].map((m) => parseFloat(m[1]));
+  };
+  const bm = text.match(BCR);
+  const bi = bm?.index ?? -1;
+  const fi = text.indexOf("容積率");
+  // In a joined label (「建ぺい率・容積率 60%…」) the number after 容積率 is not 容積率's own value.
+  const joined = /建(?:[ぺペへ]い|蔽)率\s*[・/]\s*容積率|容積率\s*[・/]\s*建(?:[ぺペへ]い|蔽)率/.test(text);
+  const bcrLead = bi >= 0 && !joined ? lead(text.slice(bi + bm![0].length)) : undefined;
+  const farLead = fi >= 0 && !joined ? lead(text.slice(fi + 3)) : undefined;
 
   let bcr: number | undefined;
   let far: number | undefined;
-  const bcrM = text.match(/建(?:[ぺペへ]い|蔽)率\s*[:/\s]?\s*([0-9.]+)\s*%?/);
-  if (bcrM) bcr = parseFloat(bcrM[1]);
-  const farM = text.match(/容積率\s*[:/\s]?\s*([0-9.]+)\s*%?/);
-  if (farM) far = parseFloat(farM[1]);
-
-  return { bcr, far };
+  if (bcrLead && farLead) {
+    bcr = parseFloat(bcrLead);
+    far = parseFloat(farLead);
+  } else {
+    // Values after the first label (or the whole text), labels removed.
+    const start = [bi, fi].filter((i) => i >= 0);
+    const body = text.slice(start.length ? Math.min(...start) : 0).replace(BCR, " ").replace("容積率", " ");
+    const groups = body.split(/[/、,]/).map(nums).filter((g) => g.length > 0);
+    if (groups.length >= 2) {
+      [bcr, far] = [groups[0][0], groups[1][0]];
+    } else if (groups.length === 1 && !bcrLead && !farLead) {
+      const g = groups[0];
+      if (bi >= 0 && fi < 0) bcr = g[0];
+      else if (fi >= 0 && bi < 0) far = g[0];
+      // 「60%・200%」 is a pair; 「80%・60%」 (falling) is two zones, and 「50（60・70）％」 lists relaxations.
+      else if (g.length >= 2 && g[1] > g[0] && (body.match(/%/g) ?? []).length >= 2) [bcr, far] = [g[0], g[1]];
+      else bcr = g[0];
+    }
+    // 「容積率／建ぺい率 200%／60%」: groups came in the label order.
+    if (fi >= 0 && bi > fi && bcr != null && far != null) [bcr, far] = [far, bcr];
+    // A value right after its own label beats the group guess (「STAGE1：60%、STAGE2：70%、容積率：150%」).
+    if (bcrLead) bcr = parseFloat(bcrLead);
+    if (farLead) far = parseFloat(farLead);
+  }
+  // 建ぺい率 can't exceed 100%: a site with swapped labels (楽天 「建ぺい率200%」).
+  if (bcr != null && far != null && bcr > 100 && far <= 100) [bcr, far] = [far, bcr];
+  return {
+    bcr: bcr != null && bcr >= 10 && bcr <= 100 ? bcr : undefined,
+    far: far != null && far >= 30 && far <= 1500 ? far : undefined,
+  };
 }
 
 /** Extracts all available details from page scan hits. */

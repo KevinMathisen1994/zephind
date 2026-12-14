@@ -265,7 +265,12 @@ export async function scrapeHatomark(areaCode: string, filterTypes?: string[], d
         try {
           await page.waitForSelector(".search-result-box.detail-link", { timeout: 15000 });
         } catch {
-          logger.warn(`[Hatomark Scraper] No listings on page ${p}, stopping`);
+          // Page 1 with no result boxes and no 0件 notice is a challenge page or a redesign, not empty stock.
+          const seen = await page.evaluate(() => ({ title: document.title, text: (document.body?.innerText || "").replace(/\s+/g, " ").slice(0, 160) })).catch(() => ({ title: "", text: "" }));
+          if (p === 1 && !/0件|該当する物件(が|は)(ありません|見つかりません)/.test(seen.text)) {
+            scrapeErrors.push(`no result boxes on ${cat}/page1 (title="${seen.title}", text="${seen.text}")`);
+          }
+          logger.warn(`[Hatomark Scraper] No listings on page ${p}, stopping (title="${seen.title}")`);
           break;
         }
 

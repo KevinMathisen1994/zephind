@@ -124,7 +124,8 @@ export function deriveFields(specs: Record<string, string>): Record<string, any>
   const both = pick("建ぺい率/容積率", "建蔽率/容積率", "建ぺい率・容積率", "建蔽率・容積率");
   const bcrText = pick("建ぺい率", "建蔽率", "建ペい率");
   const farText = pick("容積率");
-  const { bcr, far } = parseBcrFar((both ?? `建ぺい率${bcrText ?? ""} 容積率${farText ?? ""}`).replace(/％/g, "%"));
+  const split = [bcrText && `建ぺい率${bcrText}`, farText && `容積率${farText}`].filter(Boolean).join(" ");
+  const { bcr, far } = parseBcrFar(both ?? split);
   if (bcr != null) out.buildingCoverageRatio = bcr;
   if (far != null) out.floorAreaRatio = far;
 

@@ -3,6 +3,7 @@ import { logger } from "../logger";
 import { config } from "../config";
 import { pace } from "../lib/pace";
 import { scrapeHomesToushi } from "./homesToushi";
+import { parseBcrFar } from "./propertyDetail";
 import type { PropertyListing, ScrapeResult } from "../types";
 
 
@@ -546,41 +547,14 @@ async function extractListings(page: any, propertyType: string): Promise<Propert
         }
       }
 
-      // --- Building coverage / floor area ratio ---
-      var bcr = null;
-      var far = null;
+      // --- Building coverage / floor area ratio: raw text, parsed in Node by parseBcrFar ---
+      var bcrText = "";
       rows.forEach(function(row) {
         var th = row.querySelector("th");
         if (!th) return;
         var label = th.textContent.replace(/\\s+/g, "");
         if (label.includes("建ぺい率") || label.includes("容積率")) {
-          // Could be in same th or different td
-          var allTds = row.querySelectorAll("td");
-          allTds.forEach(function(td) {
-            var text = td.textContent.trim();
-            // e.g. "建ぺい率80% / 容積率240%" or "80% / 240%"
-            var bfM = text.match(/(\\d+)%\\s*[\\/／]\\s*(\\d+)%/);
-            if (bfM) { bcr = parseFloat(bfM[1]); far = parseFloat(bfM[2]); }
-            // e.g. "60% / 160%" in standalone td
-            if (!bfM) {
-              var pcts = text.match(/(\\d+)%/g);
-              if (pcts && pcts.length >= 2) {
-                bcr = parseFloat(pcts[0]);
-                far = parseFloat(pcts[1]);
-              }
-            }
-          });
-          // Also check .space td siblings in raSpecRow
-          if (bcr === null) {
-            var spaceTd = row.querySelector("td.space");
-            if (spaceTd) {
-              var pcts2 = spaceTd.textContent.match(/(\\d+)%/g);
-              if (pcts2 && pcts2.length >= 2) {
-                bcr = parseFloat(pcts2[0]);
-                far = parseFloat(pcts2[1]);
-              }
-            }
-          }
+          bcrText += " " + label + " " + Array.prototype.map.call(row.querySelectorAll("td"), function(td) { return td.textContent.trim(); }).join(" ");
         }
       });
 
@@ -666,8 +640,7 @@ async function extractListings(page: any, propertyType: string): Promise<Propert
         url: url || undefined,
         station: station || undefined,
         walkMinutes: walkMinutes !== null ? walkMinutes : undefined,
-        buildingCoverageRatio: bcr !== null ? bcr : undefined,
-        floorAreaRatio: far !== null ? far : undefined,
+        bcrText: bcrText || undefined,
         propertyType: rowType,
         floor: floor !== null ? floor : undefined,
         structure: structure || undefined,
@@ -682,7 +655,11 @@ async function extractListings(page: any, propertyType: string): Promise<Propert
 
     return JSON.stringify(results);
   `), propertyType);
-  return JSON.parse(raw);
+  // 「70%・60%」 is two 建ぺい率 zones, not 建ぺい率/容積率; parseBcrFar knows the difference.
+  return (JSON.parse(raw) as (PropertyListing & { bcrText?: string })[]).map(({ bcrText, ...l }) => {
+    const { bcr, far } = parseBcrFar(bcrText ?? "");
+    return { ...l, buildingCoverageRatio: bcr, floorAreaRatio: far };
+  });
 }
 
 export async function scrapeHomes(areaCode: string, filterTypes?: string[], dealType?: "buy" | "rent"): Promise<ScrapeResult> {

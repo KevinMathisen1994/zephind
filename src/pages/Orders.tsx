@@ -78,7 +78,6 @@ import { LineProposalModal } from "../components/LineProposalModal";
 // import { AlertSettingsModal } from "../components/AlertSettingsModal";
 import {
   DealScoreBadge,
-  getListingDealScore,
   isUrgentSale,
 } from "../components/DealScoreBadge";
 import TokyoPropertyMap, {
@@ -406,7 +405,6 @@ function NarrativeView({ text }: { text: string }) {
  */
 const SORT_OPTIONS = [
   { key: "newest", label: "掲載が新しい順" },
-  { key: "dealScore", label: "お買い得順" },
   { key: "score", label: "評価スコア順" },
   { key: "oldest", label: "掲載が古い順" },
   { key: "foundNewest", label: "取得日時が新しい順" },
@@ -462,14 +460,6 @@ function isFoundToday(match: Doc<"matching"> | undefined): boolean {
 }
 
 const BASE_FILTERS: ListingFilter[] = [
-  {
-    key: "highDealScore",
-    label: "お買い得 70点以上",
-    test: (m, listing) => {
-      const s = getListingDealScore(listing, m);
-      return s !== undefined && s >= 70;
-    },
-  },
   {
     key: "recentMatch",
     label: "本日の新着",
@@ -4737,39 +4727,8 @@ export default function OrdersPage() {
                                     if (chips.length === 0) return null;
                                     const active =
                                       listFilter[order._id] ?? "all";
-                                    const isDealSort =
-                                      (sortKey[order._id] || "newest") ===
-                                      "dealScore";
                                     return (
                                       <div className="flex flex-wrap items-center gap-1.5">
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setSortKey((prev) => ({
-                                              ...prev,
-                                              [order._id]: isDealSort
-                                                ? "newest"
-                                                : "dealScore",
-                                            }));
-                                            setCurrentPage((prev) => ({
-                                              ...prev,
-                                              [order._id]: 1,
-                                            }));
-                                          }}
-                                          className={`px-3 py-1.5 rounded-lg text-[15px] font-bold border transition-all flex items-center gap-1.5 ${
-                                            isDealSort
-                                              ? "bg-amber-500 text-white border-amber-600 shadow-sm"
-                                              : "border-amber-200 bg-amber-50/70 text-amber-900 hover:bg-amber-100/80 hover:border-amber-300"
-                                          }`}
-                                          title={
-                                            isDealSort
-                                              ? "お買い得順を解除"
-                                              : "お買い得順に並び替え"
-                                          }
-                                        >
-                                          <Sparkles className="w-3.5 h-3.5 fill-current" />
-                                          <span>お買い得順</span>
-                                        </button>
                                         {chips.map((chip) => {
                                           const isActive = active === chip.key;
                                           return (
@@ -4935,14 +4894,8 @@ export default function OrdersPage() {
                                 const sortedMatches = orderedMatches
                                   // Same property listed on several portals: keep the best-ranked copy.
                                   .filter((m) => {
-                                    const l = matchedListing(m.listingId ?? "");
-                                    if (
-                                      !l?.address ||
-                                      !l.price ||
-                                      l.area == null
-                                    )
-                                      return true;
-                                    const k = `${l.address}|${l.price}|${l.area}`;
+                                    const k = listingDupKey(matchedListing(m.listingId ?? ""));
+                                    if (!k) return true;
                                     if (seenKeys.has(k)) return false;
                                     seenKeys.add(k);
                                     return true;
@@ -4953,15 +4906,6 @@ export default function OrdersPage() {
                                 ): number {
                                   const la = matchedListing(a.listingId ?? "");
                                   const lb = matchedListing(b.listingId ?? "");
-                                  // When explicitly ordering by deal score, sort purely by dealScore descending
-                                  // so lower-scored emails do not displace higher-scored properties.
-                                  if (activeSort === "dealScore") {
-                                    const scoreA = getListingDealScore(la, a);
-                                    const scoreB = getListingDealScore(lb, b);
-                                    const diff =
-                                      (scoreB ?? -LAST) - (scoreA ?? -LAST);
-                                    if (diff !== 0) return diff;
-                                  }
                                   // A broker emailed this directly — surface it ahead of
                                   // everything scraped off a public portal, regardless
                                   // of whatever sort the user picked.
@@ -4997,11 +4941,6 @@ export default function OrdersPage() {
                                         (lb?._creationTime ?? -LAST) -
                                         (la?._creationTime ?? -LAST)
                                       );
-                                    case "dealScore":
-                                      return (
-                                        (getListingDealScore(lb, b) ?? -LAST) -
-                                        (getListingDealScore(la, a) ?? -LAST)
-                                      );
                                     case "score":
                                     default:
                                       return (
@@ -5013,8 +4952,7 @@ export default function OrdersPage() {
                                 // An open property (?listing=) must be on the shown page, or its row cannot render it.
                                 // A linked listing may be a hidden copy of the same property (same address/price/area),
                                 // so rows match the open listing by that key too.
-                                const propertyKey = (l: Doc<"listings"> | undefined) =>
-                                  l?.address && l.price && l.area != null ? `${l.address}|${l.price}|${l.area}` : null;
+                                const propertyKey = (l: Doc<"listings"> | undefined) => listingDupKey(l) ?? null;
                                 const pinnedListing = focusListingId ?? listingParam;
                                 const pinnedKey = pinnedListing ? propertyKey(matchedListing(pinnedListing)) : null;
                                 const isPinnedRow = (m: Doc<"matching">) =>
