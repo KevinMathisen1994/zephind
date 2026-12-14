@@ -23,7 +23,7 @@ export function structureCodeForTerm(term: string): string | undefined {
 const OPTIONS_BY_TYPE: Record<string, string[]> = {
   ビル: ["S", "RC", "SRC"],
   一棟マンション: ["S", "RC", "SRC"],
-  アパート: ["木造", "軽量鉄骨", "S"],
+  アパート: ["木造", "軽量鉄骨"],
 };
 const OPTION_ORDER = ["S", "RC", "SRC", "木造", "軽量鉄骨"];
 

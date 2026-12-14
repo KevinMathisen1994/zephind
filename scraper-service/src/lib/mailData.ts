@@ -10,6 +10,7 @@
 import { db, type Doc } from "../db";
 import type { DealScoreResult } from "./dealScore";
 import { dispatchHotMatchAlerts } from "../services/alertNotifier";
+import { parseStructure } from "../services/propertyDetail";
 
 // Mirrors the PROVIDERS map in ../services/mailIngest.ts (label + which env
 // vars must be set).
@@ -26,12 +27,7 @@ export const PROVIDER_LABELS: Record<string, { label: string; clientIdEnv: strin
  * terms appear, rather than attempting true multi-structure modelling.
  */
 export function deriveStructureType(text: string | undefined): string | undefined {
-  const t = text || "";
-  if (/鉄骨鉄筋コンクリート|SRC/i.test(t)) return "SRC";
-  if (/鉄筋コンクリート|RC(?!C)/i.test(t)) return "RC";
-  if (/鉄骨|S造/i.test(t)) return "S";
-  if (/木造/.test(t)) return "木造";
-  return undefined;
+  return parseStructure(text ?? "")?.structureType;
 }
 
 /**

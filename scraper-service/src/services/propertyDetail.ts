@@ -62,7 +62,7 @@ export const SPEC_LABELS = [
   // Build year
   "築年月", "建築年月", "完成時期", "建築時期", "完成時期（築年月）",
   // BCR / FAR
-  "建ぺい率・容積率", "建ぺい率/容積率", "建ぺい率", "容積率", "建蔽率",
+  "建ぺい率・容積率", "建ぺい率/容積率", "建ぺい率", "容積率", "建蔽率", "建ペい率",
   // Equipment / facilities
   "設備", "特徴・設備", "設備・条件", "条件・設備",
 ];
@@ -139,7 +139,8 @@ export function parseElevators(text: string): number | undefined {
 /** Parses and normalizes structure string (e.g. 鉄筋コンクリート造 -> RC). */
 export function parseStructure(text: string): { structure: string; structureType: string } | undefined {
   if (!text) return undefined;
-  const s = text.replace(/\s+/g, "").toUpperCase();
+  // NFKC folds full-width ＲＣ／ＳＲＣ into ASCII before matching.
+  const s = text.normalize("NFKC").replace(/\s+/g, "").toUpperCase();
 
   if (s.includes("鉄骨鉄筋") || s.includes("SRC")) {
     return { structure: "鉄骨鉄筋コンクリート造", structureType: "SRC" };
@@ -150,10 +151,11 @@ export function parseStructure(text: string): { structure: string; structureType
   if (s.includes("軽量鉄骨")) {
     return { structure: "軽量鉄骨造", structureType: "軽量鉄骨" };
   }
-  if (s.includes("鉄骨") || s.includes("S造")) {
+  // Broker emails abbreviate as "S3F", "S", "W2F" (structure + floors).
+  if (s.includes("鉄骨") || s.includes("S造") || /^S(?![A-Z])/.test(s)) {
     return { structure: "鉄骨造", structureType: "S" };
   }
-  if (s.includes("木造") || s.includes("W造")) {
+  if (s.includes("木造") || s.includes("W造") || /^W(?![A-Z])/.test(s)) {
     return { structure: "木造", structureType: "木造" };
   }
   if (s.includes("ALC")) {
@@ -231,6 +233,8 @@ export function parseBuildYear(text: string): number | undefined {
 /** Parses building coverage ratio and floor area ratio percentages. */
 export function parseBcrFar(text: string): { bcr?: number; far?: number } {
   if (!text) return {};
+  // Sites write 建ペい率 (katakana), 建蔽率, full-width ％／, and "建ぺい率：40/容積率：80" without %.
+  text = text.normalize("NFKC");
   const both = text.match(/([0-9.]+)%\s*[/／・\s]\s*([0-9.]+)%/);
   if (both) {
     return { bcr: parseFloat(both[1]), far: parseFloat(both[2]) };
@@ -238,9 +242,9 @@ export function parseBcrFar(text: string): { bcr?: number; far?: number } {
 
   let bcr: number | undefined;
   let far: number | undefined;
-  const bcrM = text.match(/建[ぺ蔽]い率\s*[:：]?\s*([0-9.]+)%/);
+  const bcrM = text.match(/建(?:[ぺペへ]い|蔽)率\s*[:/\s]?\s*([0-9.]+)\s*%?/);
   if (bcrM) bcr = parseFloat(bcrM[1]);
-  const farM = text.match(/容積率\s*[:：]?\s*([0-9.]+)%/);
+  const farM = text.match(/容積率\s*[:/\s]?\s*([0-9.]+)\s*%?/);
   if (farM) far = parseFloat(farM[1]);
 
   return { bcr, far };
@@ -309,11 +313,14 @@ export function extractDetailsFromHits(hits: ScanHit[], now: Date = new Date()):
     }
 
     // BCR & FAR
-    if ((result.buildingCoverageRatio == null || result.floorAreaRatio == null) &&
-        ["建ぺい率・容積率", "建ぺい率/容積率", "建ぺい率", "容積率", "建蔽率"].includes(hit.label)) {
-      const { bcr, far } = parseBcrFar(val);
-      if (result.buildingCoverageRatio == null && bcr != null) result.buildingCoverageRatio = bcr;
-      if (result.floorAreaRatio == null && far != null) result.floorAreaRatio = far;
+    if ((result.buildingCoverageRatio == null || result.floorAreaRatio == null) && /建(?:[ぺペ]い|蔽)率|容積率/.test(hit.label)) {
+      // Values come bare ("60%" in the next cell), so the label is put back in front for parseBcrFar.
+      for (const v of [hit.inline, hit.sibling, hit.parent]) {
+        const { bcr, far } = parseBcrFar(`${hit.label}${v ?? ""}`);
+        if (result.buildingCoverageRatio == null && bcr != null) result.buildingCoverageRatio = bcr;
+        if (result.floorAreaRatio == null && far != null) result.floorAreaRatio = far;
+        if (bcr != null || far != null) break;
+      }
     }
   }
 

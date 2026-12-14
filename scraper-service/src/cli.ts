@@ -18,6 +18,7 @@ import type { Browser, Page } from "puppeteer";
 import { KNOWN_SOURCES, SOURCE_LABELS, runScraper } from "./services/scraperRegistry";
 import { hardFilter, looksOwnerChange, toCriteria } from "./services/propertyMatcher";
 import { SPEC_SOURCES, fetchHtml, parseSpecPairs } from "./lib/listingSpecs";
+import { DETAIL_SCAN_BODY } from "./services/propertyDetail";
 import {
   DETAIL_DATE_SOURCES,
   fetchPostedDates,
@@ -353,6 +354,66 @@ async function backfillPostedDates(
   return saved;
 }
 
+// Detail pages with a date also carry the spec table; the ones plain HTTP can't read
+// (HOME'S 403s, ノムコムプロ, みずほ …) get it through the browser here.
+const BROWSER_SPEC_SOURCES = [...DETAIL_DATE_SOURCES].filter((s) => !SPEC_SOURCES.has(s));
+
+/**
+ * Fill 建ぺい率/構造/築年 … for stored listings from sites only a browser can read.
+ * Without it those stay unknown, pass every order as "unverified", and e.g. a
+ * 建ぺい率60% plot shows up under an 80%-minimum order.
+ */
+async function backfillBrowserSpecs(
+  client: Awaited<ReturnType<typeof createIngestClient>>,
+  state: { browser: Browser | null; page: Page | null; budgetLeft: number },
+): Promise<number> {
+  if (!POSTED_DATES_ENABLED || state.budgetLeft <= 0 || BROWSER_SPEC_SOURCES.length === 0) return 0;
+  const pending = await client.listingsMissingSpecs({ limit: Math.min(state.budgetLeft, 200), sources: BROWSER_SPEC_SOURCES });
+  if (pending.length === 0) return 0;
+
+  if (!state.browser) {
+    state.browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] });
+    state.page = await state.browser.newPage();
+    await state.page.setUserAgent(config.userAgent);
+    await state.page.setViewport({ width: 1280, height: 900 });
+  }
+  const page = state.page!;
+  const blocked = new Set<string>();
+  const updates: { listingId: string; specs: Record<string, string> }[] = [];
+  for (const row of pending) {
+    if (state.budgetLeft <= 0) break;
+    if (blocked.has(row.source)) continue;
+    state.budgetLeft--;
+    try {
+      const res = await page.goto(row.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+      if (res?.status() === 404) continue; // listing gone; leave it
+      const title = await page.title().catch(() => "");
+      // A bot-check page has no table; storing {} for it would mark the listing done forever.
+      if (!res || res.status() >= 400 || /Human Verification|認証|ERROR/i.test(title)) {
+        logger.warn(`[${row.source}] spec backfill: blocked (status=${res?.status()}, title="${title}"), skipping the rest of this source`);
+        blocked.add(row.source);
+        continue;
+      }
+      const specs = parseSpecPairs(await page.content());
+      if (Object.keys(specs).length === 0) {
+        // No th/td table (みずほ): fall back to the label scan the 掲載日 pass uses.
+        const hits = JSON.parse((await page.evaluate(new Function(DETAIL_SCAN_BODY) as () => string)) || "[]");
+        for (const h of hits) {
+          const v = /\d/.test(h.inline) ? h.inline : h.sibling;
+          if (v && !(h.label in specs)) specs[h.label] = String(v).slice(0, 300);
+        }
+      }
+      updates.push({ listingId: row.listingId, specs });
+    } catch {
+      // Timeouts leave specs null so a later run retries.
+    }
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  const saved = updates.length ? await client.saveSpecs(updates) : 0;
+  logger.info(`spec backfill (browser): saved ${saved} of ${updates.length} page(s) read, ${pending.length} pending`);
+  return saved;
+}
+
 /** Auto-evaluate newly matched listings on the server. */
 async function autoEvaluate(): Promise<void> {
   try {
@@ -418,6 +479,7 @@ async function main(): Promise<number> {
     let filled = 0;
     try {
       filled = await backfillPostedDates(client, state);
+      await backfillBrowserSpecs(client, state).catch((err) => logger.warn(`spec backfill failed: ${(err as Error).message}`));
     } finally {
       if (state.browser) {
         try {
@@ -757,6 +819,7 @@ async function main(): Promise<number> {
     } catch (err) {
       logger.warn(`掲載日 backfill failed: ${(err as Error).message}`);
     }
+    await backfillBrowserSpecs(client, dateState).catch((err) => logger.warn(`spec backfill failed: ${(err as Error).message}`));
   }
 
   // Attribute the run. A run scoped to one order (SCRAPE_ORDER_ID) was dispatched

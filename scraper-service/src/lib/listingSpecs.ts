@@ -97,7 +97,10 @@ const yenToMan = (s: string | undefined): number | undefined => {
 
 /** Numeric columns derivable from the pairs; only used where the listing has no value yet. */
 export function deriveFields(specs: Record<string, string>): Record<string, any> {
-  const pick = (...labels: string[]) => labels.map((l) => specs[l]).find(Boolean);
+  // NFKC so "建ぺい率／容積率" and "建ぺい率･容積率" hit the same label as the half-width form.
+  const norm: Record<string, string> = {};
+  for (const [k, v] of Object.entries(specs)) norm[k.normalize("NFKC")] ??= v;
+  const pick = (...labels: string[]) => labels.map((l) => norm[l.normalize("NFKC")]).find(Boolean);
   const out: Record<string, any> = {};
 
   const floor = parseFloor(pick("所在階数", "所在階", "階数", "全体階/所在階", "所在階/階数") ?? "");
@@ -191,7 +194,7 @@ async function saveSpecs(id: string, specs: Record<string, string>, existing: Re
  * Specs fill 利回り/築年/構造 that the list page lacked, so a listing matched as "unverified"
  * may now fail its order. Only untouched ("matched") rows go; anything a user acted on stays.
  */
-async function pruneFailedMatches(listingId: string): Promise<void> {
+export async function pruneFailedMatches(listingId: string): Promise<void> {
   const listing = await db.get("listings", listingId);
   const matches = (await db.list("matching", { where: { listingId } })).filter((m: any) => m.status === "matched");
   if (!listing || matches.length === 0) return;
@@ -203,6 +206,19 @@ async function pruneFailedMatches(listingId: string): Promise<void> {
     })
     .map((m: any) => m._id as string);
   if (stale.length) await db.deleteMany("matching", stale);
+}
+
+/** Store specs a browser read off a detail page ({} = page had no table, so it is not retried). */
+export async function storeSpecs(listingId: string, specs: Record<string, string>): Promise<boolean> {
+  const row = await db.get("listings", listingId);
+  if (!row || row.specs) return false;
+  if (Object.keys(specs).length === 0) {
+    await db.patch("listings", listingId, { specs: {} });
+    return false;
+  }
+  if (!(await saveSpecs(listingId, specs, row))) return false;
+  await pruneFailedMatches(listingId);
+  return true;
 }
 
 /** Fetch and store specs for these listings. Never throws: a missing spec is not an error. */

@@ -31,22 +31,10 @@ export function getListingDealFlags(
   return Array.isArray(arr) ? arr : [];
 }
 
-/**
- * 値下げ交渉候補: signal (d) 売り急ぎ is high (>= 0.5) AND on market 90+ days.
- */
-export function isNegotiationCandidate(
-  listing: Doc<"listings"> | undefined,
-  match?: Doc<"matching">,
-  now = Date.now(),
-): boolean {
-  if (!listing?.postedAt) return false;
-  const domDays = (now - listing.postedAt) / DAY_MS;
-  if (domDays < 90) return false;
-
-  const signals = getListingDealSignals(listing, match);
-  const sigD = signals.find((s) => s.key === "d");
-  if (sigD) return sigD.value >= 0.5;
-  return Boolean(listing.priceDropped) || domDays >= 106;
+/** 売り急ぎ: the deal score's signal (d) is 0.5 or more. Same rule for the card tag and the list filter. */
+export function isUrgentSale(listing: Doc<"listings"> | undefined, match?: Doc<"matching">): boolean {
+  const sigD = getListingDealSignals(listing, match).find((s) => s.key === "d");
+  return !!sigD && sigD.value >= 0.5;
 }
 
 /** Lines explaining a 売り急ぎ score from the listing's own fields; the signal's reason string alone hides the numbers. */
@@ -54,8 +42,13 @@ function urgencyDetails(listing: Doc<"listings"> | undefined, signal: DealSignal
   const lines: string[] = [];
   if (listing?.postedAt) {
     const days = Math.max(0, Math.floor((now - listing.postedAt) / DAY_MS));
-    const label = listing.postedDateKind === "updated" ? "情報更新日" : "掲載日";
+    const label = listing.postedDateKind === "updated" ? "情報更新日（更新・再掲載）" : "掲載日";
     lines.push(`${label}: ${new Date(listing.postedAt).toLocaleDateString("ja-JP")}（${days}日前）`);
+  }
+  if (listing?.priceChangedAt) {
+    // When our scraper first saw the new price, not the portal's own change date.
+    const word = listing.previousPrice && listing.price && listing.price > listing.previousPrice ? "値上げ" : "値下げ";
+    lines.push(`${word}確認日: ${new Date(listing.priceChangedAt).toLocaleDateString("ja-JP")}`);
   }
   const chain = [listing?.initialPrice, listing?.previousPrice, listing?.price]
     .filter((p): p is number => typeof p === "number" && p > 0)
@@ -159,7 +152,7 @@ export function DealScoreBadge({
           </button>
         )}
 
-        {urgency && urgency.value >= 0.5 && (
+        {urgency && isUrgentSale(listing, match) && (
           <HoverNote lines={urgencyDetails(listing, urgency)}>
             <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[12px] font-bold bg-amber-50 text-amber-800 border border-amber-200 cursor-help">
               売り急ぎ

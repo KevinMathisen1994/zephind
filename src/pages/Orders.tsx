@@ -79,7 +79,7 @@ import { LineProposalModal } from "../components/LineProposalModal";
 import {
   DealScoreBadge,
   getListingDealScore,
-  isNegotiationCandidate,
+  isUrgentSale,
 } from "../components/DealScoreBadge";
 import TokyoPropertyMap, {
   type MapListingItem,
@@ -481,9 +481,9 @@ const BASE_FILTERS: ListingFilter[] = [
     test: (_m, _l, score) => score !== undefined && score >= 80,
   },
   {
-    key: "negotiationCandidate",
-    label: "値下げ交渉候補",
-    test: (m, listing) => isNegotiationCandidate(listing, m),
+    key: "urgentSale",
+    label: "売り急ぎ",
+    test: (m, listing) => isUrgentSale(listing, m),
   },
   {
     key: "unevaluated",
@@ -620,8 +620,10 @@ function buildListingFilters(
 
 /** Same property across portals: what the list already dedupes on. */
 function listingDupKey(l: Doc<"listings"> | undefined): string | undefined {
-  return l?.address && l.price && l.area != null ? `${l.address}|${l.price}|${l.area}` : undefined;
+  return l?.address && l.price && l.area != null ? normDupKey(`${l.address}|${l.price}|${l.area}`) : undefined;
 }
+// Portals differ in full-width digits (東３丁目 vs 東3丁目), spaces and the 東京都 prefix.
+const normDupKey = (k: string) => k.normalize("NFKC").replace(/\s+/g, "").replace(/^東京都/, "");
 
 /** Does a match pass the chip the user picked? */
 function passesListingFilter(
@@ -1044,7 +1046,7 @@ export default function OrdersPage() {
   const setListingHidden = useMutation(api.hiddenListings.set);
   const hiddenSets = useMemo(() => ({
     ids: new Set((hiddenRows ?? []).map((r) => r.listingId)),
-    keys: new Set((hiddenRows ?? []).map((r) => r.dupKey).filter(Boolean) as string[]),
+    keys: new Set((hiddenRows ?? []).flatMap((r) => (r.dupKey ? [normDupKey(r.dupKey)] : []))),
   }), [hiddenRows]);
 
   const matchListingIds = useMemo(() => {
@@ -1396,7 +1398,7 @@ export default function OrdersPage() {
   // Order search, status filter & sorting state
   const [orderSearchQuery, setOrderSearchQuery] = useState("");
   const [orderStatusFilter, setOrderStatusFilter] = useState<
-    "all" | "scraping" | "newMatches" | "hasMatches" | "pending" | "completed"
+    "all" | "scraping" | "hasMatches" | "pending" | "completed"
   >("all");
   const [orderSortKey, setOrderSortKey] = useState<
     "newest" | "matchesDesc" | "newMatchesDesc" | "nameAsc"
@@ -2798,8 +2800,8 @@ export default function OrdersPage() {
       const l = matchedListing(m.listingId ?? "");
       if (isStale(l)) return false;
       if (isHiddenMatch(m)) return false;
-      if (!l?.address || !l.price || l.area == null) return true;
-      const k = `${l.address}|${l.price}|${l.area}`;
+      const k = listingDupKey(l);
+      if (!k) return true;
       if (seenKeys.has(k)) return false;
       seenKeys.add(k);
       return true;
@@ -2880,10 +2882,8 @@ export default function OrdersPage() {
           (order.scrapingStatus && order.scrapingStatus.includes("検索中")) ||
           isMyRun(order) ||
           localRunOrderId === order._id;
-        const hasRecent = (counts?.new24h ?? 0) > 0;
 
         if (orderStatusFilter === "scraping") return isScraping;
-        if (orderStatusFilter === "newMatches") return hasRecent;
         if (orderStatusFilter === "hasMatches") return matchCount > 0;
         if (orderStatusFilter === "pending")
           return order.status !== "completed" && matchCount === 0;
@@ -3989,16 +3989,6 @@ export default function OrdersPage() {
             <div className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-slate-100">
               {[
                 { key: "all", label: "すべて", count: totalOrdersCount },
-                ...(ordersWithNewMatchesCount > 0
-                  ? [
-                      {
-                        key: "newMatches",
-                        label: "本日の新着あり",
-                        count: ordersWithNewMatchesCount,
-                        highlight: true,
-                      },
-                    ]
-                  : []),
                 ...(scrapingOrdersCount > 0
                   ? [
                       {
@@ -4607,6 +4597,27 @@ export default function OrdersPage() {
                                       顧客へ提案・送信
                                       {selectedCountForOrder > 0 &&
                                         ` (${selectedCountForOrder})`}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      className="border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
+                                      onClick={() => {
+                                        const picked = orderMatchList.filter((m) => m.listingId && selectedForProposal.has(m._id) && !isHiddenMatch(m));
+                                        if (picked.length === 0) return;
+                                        if (!window.confirm(`選択中の ${picked.length} 件を非表示にしますか？\nすべての依頼の検索結果から外れ、「非表示」タブに移ります。`)) return;
+                                        for (const m of picked) {
+                                          void setListingHidden({ listingId: m.listingId!, dupKey: listingDupKey(matchedListing(m.listingId!)), hidden: true });
+                                        }
+                                        setSelectedForProposal((prev) => {
+                                          const next = new Set(prev);
+                                          for (const m of picked) next.delete(m._id);
+                                          return next;
+                                        });
+                                      }}
+                                    >
+                                      <EyeOff className="w-3 h-3" />
+                                      非表示にする ({selectedCountForOrder})
                                     </Button>
                                   </div>
                                 )}

@@ -70,6 +70,10 @@ export interface IngestClient {
     limit: number;
     sources?: string[];
   }): Promise<{ listingId: string; url: string; source: string }[]>;
+  /** Stored listings with no spec table, for the browser spec backfill. */
+  listingsMissingSpecs(input: { limit: number; sources: string[] }): Promise<{ listingId: string; url: string; source: string }[]>;
+  /** Write browser-read spec tables onto existing listings. */
+  saveSpecs(updates: { listingId: string; specs: Record<string, string> }[]): Promise<number>;
   /** Write backfilled 掲載日 onto existing listings. */
   savePostedDates(
     updates: { listingId: string; postedAt: number; postedDateKind?: string }[],
@@ -153,6 +157,16 @@ export async function createIngestClient(): Promise<IngestClient> {
     },
     listingsMissingPostedDate(input) {
       return post("/listings-missing-posted-date", { limit: input.limit, sources: input.sources });
+    },
+    listingsMissingSpecs(input) {
+      return post("/listings-missing-specs", { limit: input.limit, sources: input.sources });
+    },
+    async saveSpecs(updates) {
+      let saved = 0;
+      for (let i = 0; i < updates.length; i += 50) {
+        saved += (await post<{ saved: number }>("/save-specs", { updates: updates.slice(i, i + 50) }))?.saved ?? 0;
+      }
+      return saved;
     },
     async savePostedDates(updates) {
       const CHUNK = 200; // the route refuses more than this per call

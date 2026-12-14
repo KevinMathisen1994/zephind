@@ -27,9 +27,9 @@ import { logger } from "../logger";
 import { route } from "./handler";
 import { runBackgroundTasks } from "../jobs/cron";
 import { evaluateMatchIdsServer } from "./evaluate";
-import { backfillSpecs, enrichListingSpecs } from "../lib/listingSpecs";
+import { backfillSpecs, enrichListingSpecs, pruneFailedMatches, storeSpecs } from "../lib/listingSpecs";
 import { scoreListingsBatch } from "../lib/dealScore";
-import { parseBuildYear } from "../services/propertyDetail";
+import { parseBuildYear, parseStructure } from "../services/propertyDetail";
 import { hardFilter, toCriteria } from "../services/propertyMatcher";
 
 /**
@@ -112,6 +112,11 @@ function normalizeListing(raw: any, source: string): Record<string, any> {
   if (doc.buildYear == null && typeof raw.age === "string") {
     const year = parseBuildYear(raw.age);
     if (year != null) doc.buildYear = year;
+  }
+  // Some scrapers send only the 構造 text (athome: "木造", "RC"); orders filter on the code.
+  if (doc.structure) {
+    const parsed = parseStructure(doc.structure)?.structureType;
+    if (parsed) doc.structureType = parsed;
   }
   // Scrapers vary: some call it url, some detailUrl.
   if (!doc.url && typeof raw.detailUrl === "string" && raw.detailUrl) doc.url = raw.detailUrl;
@@ -277,6 +282,37 @@ ingestRouter.post("/backfill-specs", route(async (req) => {
   assertSecret(req);
   const limit = Math.min(Math.max(Number(req.body?.limit) || 20, 1), 40);
   return await backfillSpecs(limit);
+}));
+
+/** Newest listings with no spec table yet, for sites only a browser can read (HOME'S etc.). */
+ingestRouter.post("/listings-missing-specs", route(async (req) => {
+  assertSecret(req);
+  const limit = Math.min(Math.max(Number(req.body?.limit) || 1, 1), 200);
+  const sources: string[] = Array.isArray(req.body?.sources) ? req.body.sources : [];
+  if (sources.length === 0) return [];
+  const { data, error } = await db.raw
+    .from("listings")
+    .select("_id,url,source")
+    .is("specs", null)
+    .in("source", sources)
+    .not("url", "is", null)
+    .order("_creationTime", { ascending: false })
+    .limit(limit);
+  if (error) throw new HttpError(500, `listingsMissingSpecs: ${error.message}`);
+  return (data ?? []).map((r: any) => ({ listingId: r._id, url: r.url, source: r.source ?? "" }));
+}));
+
+/** Save browser-read spec tables; fills only empty columns and drops matches they now rule out. */
+ingestRouter.post("/save-specs", route(async (req) => {
+  assertSecret(req);
+  const updates: { listingId: string; specs: Record<string, string> }[] = req.body?.updates ?? [];
+  if (updates.length > 50) throw new HttpError(400, `saveSpecs: ${updates.length} updates in one call — chunk to 50 or fewer`);
+  let saved = 0;
+  for (const u of updates) {
+    if (!u?.listingId || !u.specs || typeof u.specs !== "object") continue;
+    if (await storeSpecs(u.listingId, u.specs)) saved++;
+  }
+  return { saved };
 }));
 
 /** Write the 掲載日 found for existing listings (the backfill's other half). */
@@ -445,6 +481,10 @@ ingestRouter.post("/scrape", route(async (req) => {
       if (Object.keys(fill).length === 0) continue;
       await db.patch("listings", existing._id, fill).catch((err) =>
         logger.warn(`[ingest] fill-blank patch ${existing._id} failed: ${err}`),
+      );
+      // A newly known field (構造, 築年 …) can rule the listing out for orders other than this run's.
+      await pruneFailedMatches(existing._id).catch((err) =>
+        logger.warn(`[ingest] prune after fill ${existing._id} failed: ${err}`),
       );
     }
 
