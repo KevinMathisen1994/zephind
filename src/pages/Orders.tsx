@@ -1380,9 +1380,6 @@ export default function OrdersPage() {
 
   // Order search, status filter & sorting state
   const [orderSearchQuery, setOrderSearchQuery] = useState("");
-  const [orderStatusFilter, setOrderStatusFilter] = useState<
-    "all" | "scraping" | "hasMatches" | "pending" | "completed"
-  >("all");
   const [orderSortKey, setOrderSortKey] = useState<
     "newest" | "matchesDesc" | "newMatchesDesc" | "nameAsc"
   >("newest");
@@ -2793,16 +2790,6 @@ export default function OrdersPage() {
 
   // Top KPI metrics
   const totalOrdersCount = orders?.length ?? 0;
-  const completedOrdersCount =
-    orders?.filter((o) => o.status === "completed").length ?? 0;
-  const scrapingOrdersCount =
-    orders?.filter(
-      (o) =>
-        o.isScraping ||
-        (o.scrapingStatus && o.scrapingStatus.includes("検索中")) ||
-        isMyRun(o) ||
-        localRunOrderId === o._id,
-    ).length ?? 0;
   const sumSummary = (field: "total" | "new24h" | "high") =>
     (matchSummary ?? []).reduce((n, s) => n + s[field], 0);
   const summaryLoading = matchSummary === undefined;
@@ -2822,12 +2809,6 @@ export default function OrdersPage() {
   const ordersWithMatchesCount =
     orders?.filter((o) => (summaryByOrder.get(o._id)?.total ?? 0) > 0).length ??
     0;
-  const pendingOrdersCount =
-    orders?.filter(
-      (o) =>
-        o.status !== "completed" &&
-        (summaryByOrder.get(o._id)?.total ?? 0) === 0,
-    ).length ?? 0;
 
   // Filtered and sorted orders
   const filteredOrders = useMemo(() => {
@@ -2857,21 +2838,6 @@ export default function OrdersPage() {
           if (!matchesSearch) return false;
         }
 
-        // Status Filter
-        const counts = summaryByOrder.get(order._id);
-        const matchCount = counts?.total ?? 0;
-        const isScraping =
-          order.isScraping ||
-          (order.scrapingStatus && order.scrapingStatus.includes("検索中")) ||
-          isMyRun(order) ||
-          localRunOrderId === order._id;
-
-        if (orderStatusFilter === "scraping") return isScraping;
-        if (orderStatusFilter === "hasMatches") return matchCount > 0;
-        if (orderStatusFilter === "pending")
-          return order.status !== "completed" && matchCount === 0;
-        if (orderStatusFilter === "completed")
-          return order.status === "completed";
         return true;
       })
       .sort((a, b) => {
@@ -2891,7 +2857,6 @@ export default function OrdersPage() {
   }, [
     orders,
     orderSearchQuery,
-    orderStatusFilter,
     orderSortKey,
     summaryByOrder,
     customers,
@@ -3968,63 +3933,11 @@ export default function OrdersPage() {
         {/* Search, Filter & Sort Controls */}
         {!isDetailView && (
           <div className="space-y-3 bg-white p-4 rounded-2xl border border-[var(--border-subtle)] shadow-2xs">
-            {/* Status Tabs */}
-            <div className="flex flex-wrap items-center gap-1.5 pb-3 border-b border-slate-100">
-              {[
-                { key: "all", label: "すべて", count: totalOrdersCount },
-                ...(scrapingOrdersCount > 0
-                  ? [
-                      {
-                        key: "scraping",
-                        label: "検索中",
-                        count: scrapingOrdersCount,
-                        highlight: true,
-                      },
-                    ]
-                  : []),
-                {
-                  key: "hasMatches",
-                  label: "マッチあり",
-                  count: countOr(ordersWithMatchesCount),
-                },
-                {
-                  key: "pending",
-                  label: "未検索",
-                  count: countOr(pendingOrdersCount),
-                },
-                {
-                  key: "completed",
-                  label: "完了",
-                  count: completedOrdersCount,
-                },
-              ].map((tab) => {
-                const isActive = orderStatusFilter === tab.key;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    onClick={() => setOrderStatusFilter(tab.key as any)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[15px] font-bold transition-all cursor-pointer select-none ${
-                      isActive
-                        ? "bg-emerald-700 text-white shadow-xs"
-                        : tab.highlight
-                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100"
-                          : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={`text-[13.5px] px-1.5 py-0.2 rounded-full font-black ${
-                        isActive
-                          ? "bg-white/20 text-white"
-                          : "bg-white text-slate-700 border border-slate-200"
-                      }`}
-                    >
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="text-[15px] font-bold text-slate-700">
+              全{totalOrdersCount}件
+              {orderSearchQuery && (
+                <span className="ml-2 font-medium text-slate-500">（表示中 {filteredOrders.length}件）</span>
+              )}
             </div>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               {/* Search Input */}
@@ -4169,7 +4082,6 @@ export default function OrdersPage() {
                       size="sm"
                       onClick={() => {
                         setOrderSearchQuery("");
-                        setOrderStatusFilter("all");
                       }}
                     >
                       フィルターを解除
