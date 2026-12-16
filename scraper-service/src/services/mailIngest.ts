@@ -35,6 +35,7 @@ import * as mailData from "../lib/mailData";
 import { matchOrders } from "../lib/hardFilter.js";
 import { applyIngestRules, parseEmailListings, parsePriceMan } from "../lib/mailParse.js";
 import { extractGmailBody, htmlToText } from "../lib/mailBody";
+import { alertFromAddress } from "./alertNotifier";
 
 /**
  * Per-provider OAuth + Graph/Gmail endpoints. Client credentials come from env
@@ -617,6 +618,12 @@ export function pickPdfParts(parts: { id: string; size: number }[]): string[] {
   return out;
 }
 
+/** Our own alerts and PDF reports land in connected inboxes too. */
+export function isOwnMail(from: string): boolean {
+  const own = alertFromAddress().match(/[^<\s]+@[^>\s]+/)?.[0].toLowerCase();
+  return !!own && from.toLowerCase().includes(own);
+}
+
 async function fetchGmailMessage(accessToken: string, id: string): Promise<FetchedMessage> {
   const res = await fetch(
     `https://gmail.googleapis.com/gmail/v1/users/me/messages/${id}?format=full`,
@@ -904,7 +911,7 @@ export async function syncOneAccount(account: Doc, options: any = {}) {
         account.provider === "gmail"
           ? await fetchGmailMessage(accessToken, id)
           : await fetchOutlookMessage(accessToken, id);
-      if (msg.junk) continue;
+      if (msg.junk || isOwnMail(msg.from)) continue;
       subjectsSeen.push(msg.subject || "(件名なし)");
       const rule = applyIngestRules(msg, ingestSettings);
       if (rule.accepted) pdfsRead += msg.pdfBuffers?.length ?? 0;

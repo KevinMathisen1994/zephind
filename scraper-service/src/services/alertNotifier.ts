@@ -212,6 +212,9 @@ export async function sendWebhookAlert(
 export interface EmailAttachment { filename: string; content: Buffer }
 
 /** Sends through Resend. Without RESEND_API_KEY nothing can be delivered, so that is reported as a failure. */
+/** Sender of every mail the app sends; mail import skips it so our own reports never become listings. */
+export const alertFromAddress = () => process.env.ALERT_FROM_EMAIL || "Zephind Alerts <alerts@zephind.com>";
+
 export async function sendEmail(msg: {
   to: string;
   subject: string;
@@ -225,7 +228,7 @@ export async function sendEmail(msg: {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${resendApiKey}` },
     body: JSON.stringify({
-      from: process.env.ALERT_FROM_EMAIL || "Zephind Alerts <alerts@zephind.com>",
+      from: alertFromAddress(),
       to: [msg.to],
       subject: msg.subject,
       text: msg.text,
