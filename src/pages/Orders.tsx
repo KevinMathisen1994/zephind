@@ -1027,6 +1027,8 @@ export default function OrdersPage() {
   // 非表示: per user, across every order. dupKey also catches the same property from another portal.
   const hiddenRows = useQuery(api.hiddenListings.list) as { listingId: string; dupKey: string | null }[] | undefined;
   const setListingHidden = useMutation(api.hiddenListings.set);
+  // "bulk" or a match id while its 非表示 change is saving; drives the button spinners.
+  const [hidingBusy, setHidingBusy] = useState<string | null>(null);
   const hiddenSets = useMemo(() => ({
     ids: new Set((hiddenRows ?? []).map((r) => r.listingId)),
     keys: new Set((hiddenRows ?? []).flatMap((r) => (r.dupKey ? [normDupKey(r.dupKey)] : []))),
@@ -4493,17 +4495,28 @@ export default function OrdersPage() {
                                       {selectedCountForOrder > 0 &&
                                         ` (${selectedCountForOrder})`}
                                     </Button>
+                                    {(() => {
+                                    const selected = orderMatchList.filter((m) => m.listingId && selectedForProposal.has(m._id));
+                                    // All picked ones already hidden (the 非表示 tab): the button un-hides instead.
+                                    const unhide = selected.length > 0 && selected.every(isHiddenMatch);
+                                    return (
                                     <Button
                                       size="sm"
                                       variant="secondary"
-                                      className="border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
-                                      onClick={() => {
-                                        const picked = orderMatchList.filter((m) => m.listingId && selectedForProposal.has(m._id) && !isHiddenMatch(m));
+                                      className={unhide ? "" : "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"}
+                                      disabled={hidingBusy === "bulk"}
+                                      onClick={async () => {
+                                        const picked = selected.filter((m) => isHiddenMatch(m) === unhide);
                                         if (picked.length === 0) return;
-                                        if (!window.confirm(`選択中の ${picked.length} 件を非表示にしますか？\nすべての依頼の検索結果から外れ、「非表示」タブに移ります。`)) return;
-                                        for (const m of picked) {
-                                          void setListingHidden({ listingId: m.listingId!, dupKey: listingDupKey(matchedListing(m.listingId!)), hidden: true });
+                                        if (!unhide && !window.confirm(`選択中の ${picked.length} 件を非表示にしますか？\nすべての依頼の検索結果から外れ、「非表示」タブに移ります。`)) return;
+                                        setHidingBusy("bulk");
+                                        try {
+                                          await Promise.all(picked.map((m) =>
+                                            setListingHidden({ listingId: m.listingId!, dupKey: listingDupKey(matchedListing(m.listingId!)), hidden: !unhide })));
+                                        } finally {
+                                          setHidingBusy(null);
                                         }
+                                        if (unhide && orderMatchList.filter(isHiddenMatch).length <= picked.length) setListFilter((prev) => ({ ...prev, [order._id]: "all" }));
                                         setSelectedForProposal((prev) => {
                                           const next = new Set(prev);
                                           for (const m of picked) next.delete(m._id);
@@ -4511,9 +4524,11 @@ export default function OrdersPage() {
                                         });
                                       }}
                                     >
-                                      <EyeOff className="w-3 h-3" />
-                                      非表示にする ({selectedCountForOrder})
+                                      {hidingBusy === "bulk" ? <Loader2 className="w-3 h-3 animate-spin" /> : unhide ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                                      {unhide ? "再表示" : "非表示にする"} ({selectedCountForOrder})
                                     </Button>
+                                    );
+                                    })()}
                                   </div>
                                 )}
                               </>
@@ -6472,22 +6487,28 @@ export default function OrdersPage() {
                                                       return (
                                                         <button
                                                           type="button"
-                                                          onClick={(e) => {
+                                                          disabled={hidingBusy === m._id}
+                                                          onClick={async (e) => {
                                                             e.stopPropagation();
                                                             if (!hidden && !window.confirm("この物件を非表示にしますか？\nすべての依頼の検索結果から外れ、「非表示」タブに移ります。")) return;
-                                                            void setListingHidden({ listingId: m.listingId, dupKey: listingDupKey(listing), hidden: !hidden });
+                                                            setHidingBusy(m._id);
+                                                            try {
+                                                              await setListingHidden({ listingId: m.listingId, dupKey: listingDupKey(listing), hidden: !hidden });
+                                                            } finally {
+                                                              setHidingBusy(null);
+                                                            }
                                                             // Last one un-hidden: the 非表示 tab disappears, so don't leave the list on it.
                                                             if (hidden && orderMatchList.filter(isHiddenMatch).length <= 1) setListFilter((prev) => ({ ...prev, [order._id]: "all" }));
                                                             handleCloseExpanded();
                                                           }}
-                                                          className={`mr-auto inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${
+                                                          className={`mr-auto inline-flex h-11 shrink-0 cursor-pointer items-center disabled:cursor-wait disabled:opacity-70 gap-2 rounded-xl border px-4 text-sm font-bold transition-colors ${
                                                             hidden
                                                               ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                                                               : "border-red-300 bg-red-50 text-red-700 hover:bg-red-100"
                                                           }`}
                                                         >
-                                                          {hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
-                                                          {hidden ? "非表示を解除" : "非表示にする"}
+                                                          {hidingBusy === m._id ? <Loader2 className="h-4 w-4 animate-spin" /> : hidden ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+                                                          {hidden ? "再表示" : "非表示にする"}
                                                         </button>
                                                       );
                                                     })()}
