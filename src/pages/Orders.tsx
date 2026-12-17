@@ -4095,15 +4095,18 @@ export default function OrdersPage() {
                   const orderMatchList = orderMatches(order._id);
                   const orderCounts = summaryByOrder.get(order._id);
                   // Once every match is loaded, count what the list will show; until then the server total.
-                  const matchCount =
+                  const shownList =
                     orderMatchList &&
                     listings &&
                     orderMatchList.length >= (orderCounts?.total ?? 0)
-                      ? shownMatches(orderMatchList).length
-                      : (orderCounts?.total ?? orderMatchList?.length ?? 0);
-                  const recentMatchesInOrder =
-                    orderCounts?.new24h ??
-                    (orderMatchList ?? []).filter((m) => isFoundToday(m)).length;
+                      ? shownMatches(orderMatchList)
+                      : undefined;
+                  // 新着 counts the same rows as the total, so it can never exceed it.
+                  const matchCount =
+                    shownList?.length ?? orderCounts?.total ?? orderMatchList?.length ?? 0;
+                  const recentMatchesInOrder = shownList
+                    ? shownList.filter((m) => isFoundToday(m)).length
+                    : (orderCounts?.new24h ?? 0);
                   const selectedCountForOrder = (orderMatchList ?? []).filter(
                     (m) => selectedForProposal.has(m._id),
                   ).length;
